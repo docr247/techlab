@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From C Code to Pin: AVR GPIO Registers | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Step through bare-metal Arduino Uno (ATmega328P) code and watch DDRB, PORTB and PINB bits drive the real pin hardware and an LED.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:14px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  main{display:grid;grid-template-columns:380px minmax(0,1fr);gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px}
+  pre.code{margin:0;font:13px/1.65 ui-monospace,"JetBrains Mono",monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 8px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.8em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.reg{color:var(--accent)}.fn{color:#82aaff}
+  .row{display:flex;flex-wrap:wrap;gap:2px;margin-top:8px;align-items:center}
+  table.regs{border-collapse:separate;border-spacing:3px;width:100%;font:12px ui-monospace,monospace}
+  table.regs th{color:var(--dim);font-weight:400;font-size:10.5px}
+  table.regs td.n{color:var(--ink);text-align:left;white-space:nowrap;padding-right:4px}
+  table.regs td.n small{display:block;color:var(--dim);font-size:10px}
+  td.bit{width:28px;height:28px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer;transition:background .25s}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.q{color:var(--dim)}
+  td.bit.b5{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)} td.hex{color:var(--accent);text-align:right;padding-left:4px}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:10px 0 0;min-height:5.5em}
+  .asm{font:12px ui-monospace,monospace;color:var(--warn)}
+  .modes{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:6px}
+  .modes td{padding:3px 6px;border-top:1px solid var(--grid)} .modes tr.cur td{background:rgba(255,183,3,.14)}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>From C Code to Pin: AVR GPIO Registers</h1>
+  <p class="sub">Step through bare-metal Arduino Uno (ATmega328P) code and watch the register bits switch the hardware inside pin PB5 (D13).</p>
+</header>
+<main>
+  <div>
+    <section class="card">
+      <h2>Program · blink.c</h2>
+      <pre class="code" id="code"></pre>
+      <div class="row" id="runRow"></div>
+    </section>
+    <section class="card" style="margin-top:12px">
+      <h2>Port B registers <span style="text-transform:none;letter-spacing:0">(tap a bit to flip it yourself)</span></h2>
+      <table class="regs" id="regs"></table>
+    </section>
+  </div>
+  <div>
+    <section class="card stage"><canvas id="cv" aria-label="Inside pin PB5: the DDRB5 and PORTB5 latches control an output buffer and pull-up resistor that drive an LED"></canvas></section>
+    <section class="card" style="margin-top:12px">
+      <div id="explain" class="explain"></div>
+      <table class="modes" id="modes"></table>
+    </section>
+  </div>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims · ATmega328P datasheet §14 I/O-Ports</footer>
+
+<script>/* sim-core.js (inlined) */
+/* sim-core.js — shared helpers for Ravi's electronics & embedded-systems sims.
+ * Zero dependencies. Paste inside a <script> tag (self-contained pages) or load
+ * from /assets/js/sim-core.js on the GitHub Pages site.
+ * Everything lives on window.SimCore.
+ */
+(function () {
+  const SC = {};
+
+  /* ---------- theme ---------- */
+  SC.theme = {
+    bg: '#0f1420', panel: '#171e2e', grid: '#222b3f', ink: '#e6ebf5', dim: '#8a96ad',
+    wire: '#5b6680', accent: '#4cc9f0', warn: '#ffb703', good: '#80ed99', bad: '#ff5d73',
+    vLow: [214, 80, 55],   // HSL for 0 V  (blue)
+    vHigh: [355, 85, 60],  // HSL for Vmax (red)
+    font: '13px "Inter", system-ui, sans-serif', mono: '13px "JetBrains Mono", ui-monospace, monospace'
+  };
+
+  /* Voltage -> colour (blue = 0 V, red = Vmax). Students learn to "read" voltage by colour. */
+  SC.voltColor = function (v, vmax) {
+    const t = Math.max(0, Math.min(1, vmax ? v / vmax : 0));
+    const a = SC.theme.vLow, b = SC.theme.vHigh;
+    let dh = b[0] - a[0]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const h = (a[0] + dh * t + 360) % 360;
+    return `hsl(${h.toFixed(0)},${(a[1] + (b[1] - a[1]) * t).toFixed(0)}%,${(a[2] + (b[2] - a[2]) * t).toFixed(0)}%)`;
+  };
+
+  /* ---------- canvas ---------- */
+  /* Crisp, responsive canvas. Draw in CSS pixels; width follows its container,
+   * height = width / aspect (clamped). onResize(w,h) is called after each resize. */
+  SC.setupCanvas = function (canvas, aspect, onResize, minH = 220, maxH = 640) {
+    const ctx = canvas.getContext('2d');
+    const state = { ctx, w: 0, h: 0 };
+    function resize() {
+      const w = canvas.parentElement.clientWidth;
+      const a = typeof aspect === 'function' ? aspect(w) : aspect;
+      const h = Math.max(minH, Math.min(maxH, w / a));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      state.w = w; state.h = h;
+      onResize && onResize(w, h);
+    }
+    new ResizeObserver(resize).observe(canvas.parentElement);
+    resize();
+    return state;
+  };
+
+  /* ---------- animation loop ---------- */
+  /* step(dt) gets real seconds since last frame (capped so tab-switching doesn't explode physics). */
+  SC.loop = function (step) {
+    let last = performance.now(), running = true;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (running) step(dt); else step(0);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { pause() { running = false; }, play() { running = true; }, get running() { return running; } };
+  };
+
+  /* ---------- paths & current flow ---------- */
+  /* A polyline through which charge carriers move. pts = [[x,y],...] */
+  SC.Path = class {
+    constructor(pts) { this.set(pts); }
+    set(pts) {
+      this.pts = pts; this.seg = []; this.len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        this.seg.push(l); this.len += l;
+      }
+    }
+    at(s) { // point at arc-length s
+      s = ((s % this.len) + this.len) % this.len;
+      for (let i = 0; i < this.seg.length; i++) {
+        if (s <= this.seg[i]) {
+          const t = this.seg[i] ? s / this.seg[i] : 0, a = this.pts[i], b = this.pts[i + 1];
+          return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        s -= this.seg[i];
+      }
+      return this.pts[this.pts.length - 1];
+    }
+  };
+
+  /* Draw a wire segment coloured by its node voltage. */
+  SC.wire = function (ctx, pts, color, width = 4) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.restore();
+  };
+
+  /* Charge carriers along a Path. phase advances with current; spacing in px.
+   * mode 'electron' draws small blue-white dots, 'conventional' draws yellow arrows-ish dots. */
+  SC.carriers = function (ctx, path, phase, spacing = 22, mode = 'conventional', alpha = 1, skip = null) {
+    if (alpha <= 0.02) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, alpha);
+    ctx.fillStyle = mode === 'electron' ? '#cfe8ff' : SC.theme.warn;
+    const n = Math.max(1, Math.round(path.len / spacing)), sp = path.len / n; // even spacing, seamless wrap
+    for (let i = 0; i < n; i++) {
+      const p = path.at(i * sp + phase);
+      if (skip && skip(p)) continue; // e.g. hide carriers inside a capacitor gap or battery
+      ctx.beginPath(); ctx.arc(p[0], p[1], mode === 'electron' ? 2.6 : 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- components (all take endpoints so they slot into wires) ---------- */
+  function frame2(ctx, x1, y1, x2, y2) { // rotate so component lies along +x from (0,0) to (L,0)
+    const L = Math.hypot(x2 - x1, y2 - y1), a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(a); return L;
+  }
+
+  /* Resistor with a voltage gradient from va to vb (shows the drop across it). */
+  SC.resistor = function (ctx, x1, y1, x2, y2, colA, colB, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), body = Math.min(70, L * 0.6), s = (L - body) / 2;
+    const g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, colA); g.addColorStop(1, colB);
+    ctx.strokeStyle = g; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0);
+    const zig = 6, amp = 9;
+    for (let i = 1; i <= zig; i++) ctx.lineTo(s + body * (i - 0.5) / zig, i % 2 ? -amp : amp);
+    ctx.lineTo(s + body, 0); ctx.lineTo(L, 0); ctx.stroke();
+    if (label) { ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.fillText(label, L / 2, -18); }
+    ctx.restore();
+  };
+
+  /* Capacitor. frac = charge fraction 0..1 (draws +/- charges on plates). */
+  SC.capacitor = function (ctx, x1, y1, x2, y2, colA, colB, frac, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), gap = 10, m = L / 2, pw = 40;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - gap / 2, 0); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(m - gap / 2, -pw / 2); ctx.lineTo(m - gap / 2, pw / 2); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, -pw / 2); ctx.lineTo(m + gap / 2, pw / 2); ctx.stroke();
+    const n = Math.round(Math.abs(frac) * 6);
+    ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const y = -pw / 2 + 4 + i * (pw - 8) / 5;
+      ctx.fillStyle = frac > 0 ? SC.theme.bad : SC.theme.accent; ctx.fillText(frac > 0 ? '+' : '−', m - gap / 2 - 9, y);
+      ctx.fillStyle = frac > 0 ? SC.theme.accent : SC.theme.bad; ctx.fillText(frac > 0 ? '−' : '+', m + gap / 2 + 9, y);
+    }
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 34);
+  };
+
+  /* Battery: (x1,y1) is + terminal end, (x2,y2) is − terminal end. */
+  SC.battery = function (ctx, x1, y1, x2, y2, colP, colN, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colP; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - 6, 0); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.beginPath(); ctx.moveTo(m + 6, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.strokeStyle = colP; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(m - 6, -22); ctx.lineTo(m - 6, 22); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(m + 6, -12); ctx.lineTo(m + 6, 12); ctx.stroke();
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 36);
+  };
+
+  /* LED from anode (x1,y1) to cathode (x2,y2). glow 0..1 */
+  SC.led = function (ctx, x1, y1, x2, y2, colA, colK, glow, hue = 0) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2, s = 13;
+    if (glow > 0.01) {
+      const g = ctx.createRadialGradient(m, 0, 2, m, 0, 46);
+      g.addColorStop(0, `hsla(${hue},100%,65%,${0.9 * glow})`); g.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m, 0, 46, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - s, 0); ctx.stroke();
+    ctx.strokeStyle = colK; ctx.beginPath(); ctx.moveTo(m + s, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.fillStyle = glow > 0.01 ? `hsl(${hue},${40 + 60 * glow}%,${22 + 48 * glow}%)` : '#3a3f4d';
+    ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - s, -s); ctx.lineTo(m + s, 0); ctx.lineTo(m - s, s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + s, -s); ctx.lineTo(m + s, s); ctx.stroke();
+    ctx.restore();
+  };
+
+  /* SPDT/SPST switch blade from pivot to target point. */
+  SC.switchBlade = function (ctx, px, py, tx, ty, color) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = SC.theme.ink; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill(); ctx.restore();
+  };
+  SC.terminal = function (ctx, x, y) {
+    ctx.save(); ctx.fillStyle = SC.theme.bg; ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  };
+  SC.ground = function (ctx, x, y) {
+    ctx.save(); ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    [[14, 0], [9, 5], [4, 10]].forEach(([w, d]) => { ctx.beginPath(); ctx.moveTo(x - w, y + d); ctx.lineTo(x + w, y + d); ctx.stroke(); });
+    ctx.restore();
+  };
+
+  function labelAt(ctx, x1, y1, x2, y2, text, off) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, mx + Math.sin(a) * off, my - Math.cos(a) * off); ctx.restore();
+  }
+  SC.text = function (ctx, x, y, s, opt = {}) {
+    ctx.save(); ctx.fillStyle = opt.color || SC.theme.ink; ctx.font = opt.font || SC.theme.font;
+    ctx.textAlign = opt.align || 'left'; ctx.textBaseline = opt.base || 'middle'; ctx.fillText(s, x, y); ctx.restore();
+  };
+
+  /* ---------- scope / strip chart ---------- */
+  /* traces: [{name, color, unit, max}] ; push(t, [v1, v2...]) ; draw(ctx, x, y, w, h, tWindow) */
+  SC.Scope = class {
+    constructor(traces, cap = 2000) { this.traces = traces; this.cap = cap; this.data = []; this.markers = []; }
+    clear() { this.data = []; this.markers = []; }
+    push(t, vals) { this.data.push([t, ...vals]); if (this.data.length > this.cap) this.data.shift(); }
+    mark(t, label) { this.markers.push([t, label]); }
+    draw(ctx, x, y, w, h, tWin) {
+      const T = SC.theme;
+      ctx.save(); ctx.fillStyle = T.panel; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1;
+      for (let i = 1; i < 10; i++) { ctx.beginPath(); ctx.moveTo(x + w * i / 10, y); ctx.lineTo(x + w * i / 10, y + h); ctx.stroke(); }
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
+      if (!this.data.length) { ctx.restore(); return; }
+      const tEnd = Math.max(tWin, this.data[this.data.length - 1][0]), t0 = tEnd - tWin;
+      const X = t => x + (t - t0) / tWin * w;
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      this.markers.forEach(([t, l]) => {
+        if (t < t0) return; ctx.strokeStyle = T.dim; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(X(t), y); ctx.lineTo(X(t), y + h); ctx.stroke(); ctx.setLineDash([]);
+        SC.text(ctx, X(t) + 4, y + 10, l, { color: T.dim, font: '11px system-ui' });
+      });
+      this.traces.forEach((tr, k) => {
+        ctx.strokeStyle = tr.color; ctx.lineWidth = 2; ctx.beginPath(); let started = false;
+        const min = tr.min || 0, rng = (tr.max - min) || 1;
+        for (const d of this.data) {
+          if (d[0] < t0) continue;
+          const py = y + h - (d[k + 1] - min) / rng * (h - 8) - 4;
+          started ? ctx.lineTo(X(d[0]), py) : (ctx.moveTo(X(d[0]), py), started = true);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+      this.traces.forEach((tr, k) => SC.text(ctx, x + 8 + k * 110, y + h + 14, '■ ' + tr.name, { color: tr.color, font: '12px system-ui' }));
+    }
+  };
+
+  /* ---------- DOM controls ---------- */
+  SC.slider = function (parent, o) {
+    const wrap = document.createElement('label'); wrap.className = 'sc-slider';
+    wrap.innerHTML = `<span class="sc-l">${o.label}</span><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${o.value}"><span class="sc-v"></span>`;
+    const inp = wrap.querySelector('input'), out = wrap.querySelector('.sc-v');
+    const fmt = o.format || (v => v + (o.unit ? ' ' + o.unit : ''));
+    const upd = () => { const v = parseFloat(inp.value); out.textContent = fmt(v); o.onInput && o.onInput(v); };
+    inp.addEventListener('input', upd); parent.appendChild(wrap); upd();
+    return inp;
+  };
+  SC.button = function (parent, text, onClick, cls = '') {
+    const b = document.createElement('button'); b.className = 'sc-btn ' + cls; b.textContent = text;
+    b.addEventListener('click', onClick); parent.appendChild(b); return b;
+  };
+  SC.fmt = function (v, unit, digits = 3) { // engineering prefix formatter
+    const a = Math.abs(v), p = [[1e-9, 'n'], [1e-6, 'µ'], [1e-3, 'm'], [1, ''], [1e3, 'k'], [1e6, 'M']];
+    let s = p[3]; for (const q of p) if (a >= q[0] * 0.9999) s = q;
+    if (a === 0) s = p[3];
+    let n = (v / s[0]).toPrecision(digits);
+    if (n.includes('.') && !n.includes('e')) n = n.replace(/0+$/, '').replace(/\.$/, ''); // strip only decimal zeros
+    return n + ' ' + s[1] + unit;
+  };
+
+  /* Standard CSS for controls (call once). */
+  SC.injectCSS = function () {
+    const T = SC.theme, st = document.createElement('style');
+    st.textContent = `
+      .sc-slider{display:grid;grid-template-columns:7.5em 1fr 6em;align-items:center;gap:.6em;margin:.35em 0;color:${T.ink};font:${T.font}}
+      .sc-slider input{width:100%;accent-color:${T.accent}} .sc-v{font:${T.mono};text-align:right;color:${T.accent}}
+      .sc-btn{background:${T.panel};color:${T.ink};border:1px solid ${T.grid};border-radius:8px;padding:.5em .9em;font:${T.font};cursor:pointer;margin:.2em}
+      .sc-btn:hover{border-color:${T.accent}} .sc-btn.on{background:${T.accent};color:#00131c;border-color:${T.accent}}`;
+    document.head.appendChild(st);
+  };
+
+  window.SimCore = SC;
+})();
+
+</script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+
+/* ---------- 1. state ---------- */
+const R = { DDRB: 0x00, PORTB: 0x00 };          // PINB is derived from the pins
+const S = { pc: 2, running: false, speed: 'teach', wait: 0, phase: 0, pulses: [], flash: {}, last: null };
+const VCC = 5, VF = 1.9, RLED = 220, RPU = 35e3;  // LED forward voltage, series R, internal pull-up (~20–50 kΩ)
+
+/* ---------- program ---------- */
+const src = [
+  '<span class="kw">#include</span> &lt;avr/io.h&gt;',
+  '<span class="kw">int</span> <span class="fn">main</span>(<span class="kw">void</span>) {',
+  '  <span class="reg">DDRB</span>  |=  (<span class="num">1</span> &lt;&lt; DDB5);    <span class="cm">// PB5 output</span>',
+  '  <span class="kw">while</span> (<span class="num">1</span>) {',
+  '    <span class="reg">PORTB</span> |=  (<span class="num">1</span> &lt;&lt; PORTB5); <span class="cm">// LED on</span>',
+  '    <span class="fn">_delay_ms</span>(<span class="num">500</span>);',
+  '    <span class="reg">PORTB</span> &amp;= ~(<span class="num">1</span> &lt;&lt; PORTB5); <span class="cm">// LED off</span>',
+  '    <span class="fn">_delay_ms</span>(<span class="num">500</span>);',
+  '  }',
+  '}'
+];
+const bin = v => '0b' + v.toString(2).padStart(8, '0');
+const prog = {
+  2: { next: 4, reg: 'DDRB', asm: 'sbi 0x04, 5', run() { const o = R.DDRB; R.DDRB |= 1 << 5; return o; },
+       why: o => `<b>Read-modify-write on DDRB</b> (Data Direction Register, address 0x24). The mask <code>1&lt;&lt;5</code> = ${bin(32)}. ${bin(o)} OR ${bin(32)} = ${bin(R.DDRB)}. Setting bit 5 to 1 makes PB5 an <b>output</b>, which turns on its output buffer. PORTB5 is still 0, so the pin is driven <b>LOW</b>.` },
+  4: { next: 5, reg: 'PORTB', asm: 'sbi 0x05, 5', run() { const o = R.PORTB; R.PORTB |= 1 << 5; return o; },
+       why: o => `<b>PORTB |= (1&lt;&lt;5)</b>: ${bin(o)} OR ${bin(32)} = ${bin(R.PORTB)}. With DDRB5 = 1, the output buffer copies PORTB5 onto the pin. The pin goes to <b>5 V</b> and about ${((VCC - VF) / RLED * 1e3).toFixed(1)} mA flows through the 220 Ω resistor and LED.` },
+  5: { next: 6, delay: 500, asm: 'call _delay_ms (busy loop)',
+       why: () => `<b>_delay_ms(500)</b>: the CPU spins for about 8,000,000 cycles at 16 MHz. <b>No register changes</b>, and the latches hold their values, so the pin stays where it is. The hardware keeps the LED on without any code running.` },
+  6: { next: 7, reg: 'PORTB', asm: 'cbi 0x05, 5', run() { const o = R.PORTB; R.PORTB &= ~(1 << 5); return o; },
+       why: o => `<b>PORTB &amp;= ~(1&lt;&lt;5)</b>: the inverted mask is ~${bin(32)} = ${bin(0xDF)}. ${bin(o)} AND ${bin(0xDF)} = ${bin(R.PORTB)}. Only bit 5 is cleared and the other pins are untouched. The pin is driven to <b>0 V</b> and the LED turns off.` },
+  7: { next: 4, delay: 500, asm: 'call _delay_ms (busy loop)',
+       why: () => `<b>_delay_ms(500)</b> again. The pin holds LOW. Then the <code>while(1)</code> jumps back to line 5, and the LED blinks at 1 Hz.` }
+};
+
+/* ---------- 2. DOM: code, controls, registers ---------- */
+const codeEl = document.getElementById('code');
+codeEl.innerHTML = src.map((l, i) => `<span class="ln" data-i="${i}"><span class="no">${i + 1}</span>${l}</span>`).join('');
+const runRow = document.getElementById('runRow');
+SC.button(runRow, '⏭ Step', () => { S.running = false; bRun.textContent = '▶ Run'; step(); });
+const bRun = SC.button(runRow, '▶ Run', () => { S.running = !S.running; bRun.textContent = S.running ? '⏸ Pause' : '▶ Run'; S.wait = 0; });
+const bSpeed = SC.button(runRow, 'Speed: teaching', () => {
+  S.speed = S.speed === 'teach' ? 'real' : 'teach'; bSpeed.textContent = 'Speed: ' + (S.speed === 'teach' ? 'teaching' : 'real-time');
+});
+SC.button(runRow, '⟲ Reset', () => { R.DDRB = 0; R.PORTB = 0; S.pc = 2; S.running = false; bRun.textContent = '▶ Run'; S.last = null; renderAll(); });
+
+const regsEl = document.getElementById('regs');
+function pinState(b) { // returns {v: volts, read: 0|1|'?', mode}
+  const d = R.DDRB >> b & 1, p = R.PORTB >> b & 1;
+  if (d) return { v: p ? VCC : 0, read: p, mode: p ? 'out-high' : 'out-low' };
+  if (p) { // pull-up on. PB5 has the LED load, which clamps the pin near VF
+    const v = b === 5 ? VF + (VCC - VF) * 0.002 : VCC;
+    return { v, read: v > 0.6 * VCC ? 1 : 0, mode: 'pullup' };
+  }
+  return { v: 0, read: '?', mode: 'hiz' };
+}
+function PINB() { let s = []; for (let b = 7; b >= 0; b--) s.push(pinState(b).read); return s; }
+function renderRegs() {
+  const head = '<tr><th></th>' + [7, 6, 5, 4, 3, 2, 1, 0].map(b => `<th>${b}<br>${b > 5 ? 'XTAL' : 'D' + (8 + b)}</th>`).join('') + '<th></th></tr>';
+  const row = (name, addr, bits, hex) => `<tr><td class="n">${name}<small>${addr}</small></td>` +
+    bits.map((v, k) => { const b = 7 - k, f = S.flash[name + b] > performance.now() ? ' flash' : '';
+      return `<td class="bit${v === 1 ? ' one' : ''}${v === '?' ? ' q' : ''}${b === 5 ? ' b5' : ''}${f}" data-r="${name}" data-b="${b}">${v}</td>`; }).join('') +
+    `<td class="hex">${hex}</td></tr>`;
+  const bitsOf = v => [7, 6, 5, 4, 3, 2, 1, 0].map(b => v >> b & 1);
+  const hx = v => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+  regsEl.innerHTML = head + row('DDRB', '0x24 · I/O 0x04', bitsOf(R.DDRB), hx(R.DDRB)) +
+    row('PORTB', '0x25 · I/O 0x05', bitsOf(R.PORTB), hx(R.PORTB)) + row('PINB', '0x23 · read pins', PINB(), '');
+}
+regsEl.addEventListener('click', e => {
+  const td = e.target.closest('td.bit'); if (!td) return;
+  const r = td.dataset.r, b = +td.dataset.b;
+  S.running = false; bRun.textContent = '▶ Run';
+  if (r === 'PINB') { // real ATmega328P behaviour: writing 1 to PINxn toggles PORTxn
+    R.PORTB ^= 1 << b; write('PORTB', b);
+    S.last = { manual: `<b>You wrote 1 to PINB${b}.</b> On the ATmega328P, writing a 1 to a PIN bit <b>toggles</b> the matching PORT bit (datasheet §14.2.2), so PORTB${b} is now ${R.PORTB >> b & 1}. It compiles to <span class="asm">sbi 0x03, ${b}</span>, a one-instruction toggle.` };
+  } else {
+    R[r] ^= 1 << b; write(r, b);
+    S.last = { manual: `<b>You flipped ${r}${b}</b> to ${R[r] >> b & 1}. ${b === 5 ? 'Look at the table below to see the mode PB5 is in now.' : `PB${b} has nothing connected in this sim. Try bit 5.`}` };
+  }
+  renderAll();
+});
+function write(reg, b) { S.flash[reg + b] = performance.now() + 600; S.pulses.push({ reg, t: 0 }); }
+
+/* ---------- execution ---------- */
+function step() {
+  const ins = prog[S.pc]; if (!ins) return;
+  let old = 0;
+  if (ins.run) { old = ins.run(); write(ins.reg, 5); }
+  S.last = { line: S.pc, html: ins.why(old), asm: ins.asm };
+  S.cur = S.pc; S.pc = ins.next;
+  S.wait = ins.delay ? (S.speed === 'teach' ? 1.6 : ins.delay / 1000) : (S.speed === 'teach' ? 1.1 : 0.001);
+  renderAll();
+}
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas(document.getElementById('cv'), w => w < 600 ? 0.95 : 1.45, (w, h) => {
+  L = { w, h,
+    cpu: [w * 0.025, h * 0.12, w * 0.13, h * 0.76], busX: w * 0.2,
+    ddr: [w * 0.25, h * 0.13, w * 0.17, h * 0.16], port: [w * 0.25, h * 0.42, w * 0.17, h * 0.16],
+    pin: [w * 0.47, h * 0.74, w * (w < 600 ? 0.2 : 0.15), h * 0.13],
+    bufX0: w * 0.53, bufX1: w * 0.62, y: h * 0.5, padX: w * 0.74, vccY: h * 0.07,
+    extX: w * 0.88, puX: w * 0.68, rT: h * 0.56, rB: h * 0.68, ledT: h * 0.72, ledB: h * 0.85, gndY: h * 0.89 };
+  L.ledPath = new SC.Path([[L.bufX1, L.y], [L.padX, L.y], [L.extX, L.y], [L.extX, L.gndY]]);
+  L.puPath = new SC.Path([[L.puX, L.vccY], [L.puX, L.y], [L.padX, L.y], [L.extX, L.y], [L.extX, L.gndY]]);
+});
+
+/* ---------- 4. loop ---------- */
+SC.loop(dt => {
+  if (S.running && dt > 0) { S.wait -= dt; if (S.wait <= 0) step(); }
+  const ps = pinState(5), mode = ps.mode;
+  const I = mode === 'out-high' ? (VCC - VF) / RLED : mode === 'pullup' ? (VCC - VF) / RPU : 0;
+  S.I = I; S.phase += 200 * I / 0.0136 * dt;
+  S.pulses.forEach(p => p.t += dt * 1.8); S.pulses = S.pulses.filter(p => p.t < 1);
+  draw(ps);
+  if (Object.keys(S.flash).some(k => S.flash[k] > 0 && S.flash[k] < performance.now())) { S.flash = {}; renderRegs(); }
+});
+
+/* ---------- 5. draw ---------- */
+function box(c, [x, y, w, h], title, sub, val) {
+  c.save(); c.fillStyle = T.panel; c.strokeStyle = val === 1 ? T.vHigh && SC.voltColor(5, 5) : T.grid; c.lineWidth = 2;
+  c.beginPath(); c.roundRect(x, y, w, h, 8); c.fill(); c.stroke(); c.restore();
+  const cp = L.w < 600;
+  SC.text(c, x + 6, y + 13, title, { font: cp ? 'bold 10px system-ui' : 'bold 12px system-ui' });
+  if (sub && !cp) SC.text(c, x + 8, y + 30, sub, { color: T.dim, font: '11px system-ui' });
+  if (val !== undefined) SC.text(c, cp ? x + 6 : x + w - 10, cp ? y + h - 12 : y + h / 2, 'Q=' + val, { align: cp ? 'left' : 'right', font: 'bold 14px ui-monospace, monospace', color: val ? SC.voltColor(5, 5) : SC.voltColor(0, 5) });
+}
+function draw(ps) {
+  const c = view.ctx, { w, h } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const d = R.DDRB >> 5 & 1, p = R.PORTB >> 5 & 1, col = v => SC.voltColor(v, VCC), cp = w < 600;
+  const midY = r => r[1] + r[3] / 2, right = r => r[0] + r[2];
+
+  // CPU + data bus
+  box(c, L.cpu, 'CPU', 'AVR core', undefined);
+  const cur = S.last && S.last.asm ? S.last.asm : '';
+  SC.text(c, L.cpu[0] + 8, L.cpu[1] + 52, '16 MHz', { color: T.dim, font: '11px system-ui' });
+  SC.wire(c, [[right(L.cpu), h * 0.5], [L.busX, h * 0.5]], T.wire, 6);
+  SC.wire(c, [[L.busX, L.ddr[1] + 20], [L.busX, midY(L.pin)]], T.wire, 6);
+  SC.wire(c, [[L.busX, midY(L.ddr)], [L.ddr[0], midY(L.ddr)]], T.wire, 3);
+  SC.wire(c, [[L.busX, midY(L.port)], [L.port[0], midY(L.port)]], T.wire, 3);
+  SC.wire(c, [[L.busX, midY(L.pin)], [L.pin[0], midY(L.pin)]], T.wire, 3);
+  if (!cp) SC.text(c, L.busX + 6, L.ddr[1] + 8, 'data bus', { color: T.dim, font: '11px system-ui' });
+  if (cur) SC.text(c, L.cpu[0] + L.cpu[2] / 2, L.cpu[1] + L.cpu[3] - 14, cur.split(' ')[0], { align: 'center', color: T.warn, font: 'bold 12px ui-monospace, monospace' });
+
+  // write pulses travel CPU -> bus -> latch
+  S.pulses.forEach(pl => {
+    const tgt = pl.reg === 'DDRB' ? L.ddr : L.port;
+    const path = new SC.Path([[right(L.cpu), h * 0.5], [L.busX, h * 0.5], [L.busX, midY(tgt)], [tgt[0], midY(tgt)]]);
+    const pt = path.at(Math.min(pl.t, 0.999) * path.len);
+    c.save(); c.fillStyle = T.warn; c.shadowColor = T.warn; c.shadowBlur = 14;
+    c.beginPath(); c.arc(pt[0], pt[1], 6, 0, 7); c.fill(); c.restore();
+  });
+
+  // latches
+  box(c, L.ddr, 'DDRB5 latch', 'direction', d);
+  box(c, L.port, 'PORTB5 latch', 'output data', p);
+
+  // DDR Q -> buffer enable
+  const bufMidX = (L.bufX0 + L.bufX1) / 2;
+  SC.wire(c, [[right(L.ddr), midY(L.ddr)], [bufMidX, midY(L.ddr)], [bufMidX, L.y - 12]], col(d * 5), 3);
+  if (!cp) SC.text(c, bufMidX + 6, midY(L.ddr) + 14, 'enable', { color: T.dim, font: '11px system-ui' });
+  // PORT Q -> buffer input
+  SC.wire(c, [[right(L.port), L.y], [L.bufX0, L.y]], col(p * 5), 3);
+
+  // tri-state buffer
+  c.save(); c.lineWidth = 2; c.strokeStyle = d ? T.ink : T.dim; c.fillStyle = d ? '#24304a' : T.bg;
+  if (!d) c.setLineDash([5, 4]);
+  c.beginPath(); c.moveTo(L.bufX0, L.y - 20); c.lineTo(L.bufX1, L.y); c.lineTo(L.bufX0, L.y + 20); c.closePath(); c.fill(); c.stroke(); c.restore();
+  SC.text(c, bufMidX - 6, L.y + 34, cp ? (d ? 'ON' : 'Hi-Z') : d ? 'output buffer ON' : 'buffer OFF (Hi-Z)', { align: 'center', color: d ? T.ink : T.dim, font: '11px system-ui' });
+
+  // pin node
+  const vPin = ps.v, cPin = col(vPin);
+  SC.wire(c, [[L.bufX1, L.y], [L.padX, L.y]], d ? cPin : T.wire, 4);
+  // pull-up: VCC -> resistor -> switch -> pin
+  const puOn = !d && p;
+  SC.wire(c, [[L.puX - 30, L.vccY], [L.puX + 30, L.vccY]], col(5), 4);
+  SC.text(c, L.puX + 36, L.vccY, 'VCC 5 V', { font: '11px system-ui' });
+  SC.resistor(c, L.puX, L.vccY, L.puX, L.h * 0.3, col(5), puOn ? cPin : col(5), '');
+  SC.text(c, cp ? L.puX + 12 : L.puX - 16, L.h * 0.19, cp ? '35k' : 'pull-up ~35k', { align: cp ? 'left' : 'right', color: T.dim, font: '11px system-ui' });
+  SC.terminal(c, L.puX, L.h * 0.3);
+  SC.switchBlade(c, L.puX, L.h * 0.4, puOn ? L.puX : L.puX + 18, puOn ? L.h * 0.3 : L.h * 0.32, puOn ? cPin : T.wire);
+  SC.text(c, L.puX - 12, L.h * 0.36, puOn ? (cp ? 'ON' : 'ON (DDR=0, PORT=1)') : 'off', { align: 'right', color: puOn ? T.warn : T.dim, font: '11px system-ui' });
+  SC.wire(c, [[L.puX, L.h * 0.4], [L.puX, L.y]], puOn ? cPin : T.wire, 4);
+  // pad
+  c.save(); c.fillStyle = '#b08d57'; c.fillRect(L.padX - 9, L.y - 9, 18, 18); c.restore();
+  SC.text(c, L.padX, L.y + 22, 'PB5 / D13', { align: 'center', font: 'bold 12px system-ui' });
+  SC.text(c, L.padX, L.y + 37, vPin.toFixed(2) + ' V', { align: 'center', color: cPin, font: 'bold 12px ui-monospace, monospace' });
+  // chip outline
+  c.save(); c.strokeStyle = T.grid; c.setLineDash([6, 5]); c.lineWidth = 1.5;
+  c.strokeRect(L.w * 0.012, L.h * 0.03, L.padX - L.w * 0.012, L.h * 0.93); c.restore();
+  SC.text(c, L.w * 0.02, L.h * 0.015 + 8, 'inside the ATmega328P', { color: T.dim, font: '11px system-ui', base: 'top' });
+
+  // external circuit
+  const vMid = vPin > VF ? VF : vPin;
+  SC.wire(c, [[L.padX, L.y], [L.extX, L.y], [L.extX, L.rT]], cPin, 4);
+  SC.resistor(c, L.extX, L.rT, L.extX, L.rB, cPin, col(vMid), '');
+  SC.text(c, L.extX + 14, (L.rT + L.rB) / 2, '220 Ω', { font: '11px system-ui' });
+  SC.wire(c, [[L.extX, L.rB], [L.extX, L.ledT]], col(vMid), 4);
+  const glow = Math.min(1, S.I / 0.0136);
+  SC.led(c, L.extX, L.ledT, L.extX, L.ledB, col(vMid), col(0), glow < 0.01 && S.I > 0 ? 0.12 : glow, 0);
+  SC.wire(c, [[L.extX, L.ledB], [L.extX, L.gndY]], col(0), 4);
+  SC.ground(c, L.extX, L.gndY);
+  SC.text(c, L.extX + 14, L.ledB - 10, 'LED', { font: '11px system-ui' });
+  SC.text(c, L.extX, L.gndY + 22, 'I = ' + SC.fmt(S.I, 'A'), { align: 'center', color: T.warn, font: 'bold 12px ui-monospace, monospace' });
+
+  // current carriers
+  if (S.I > 0) SC.carriers(c, ps.mode === 'pullup' ? L.puPath : L.ledPath, S.phase, 20, 'conventional', ps.mode === 'pullup' ? 0.5 : 1,
+    pt => Math.abs(pt[0] - L.extX) < 2 && pt[1] > L.ledT + 4 && pt[1] < L.ledB - 4);
+
+  // PIN read-back
+  box(c, L.pin, 'PINB5 sync', '', undefined);
+  SC.wire(c, [[L.padX - 16, L.y], [L.padX - 16, midY(L.pin)], [right(L.pin), midY(L.pin)]], cPin, 2);
+  SC.text(c, L.pin[0] + 6, L.pin[1] + L.pin[3] - 11, 'reads ' + ps.read, { align: 'left', font: 'bold 12px ui-monospace, monospace', color: ps.read === 1 ? col(5) : T.dim });
+}
+
+/* ---------- 6. explanation & mode table ---------- */
+const exEl = document.getElementById('explain'), modesEl = document.getElementById('modes');
+function renderAll() {
+  document.querySelectorAll('pre.code .ln').forEach(el => el.classList.toggle('cur', S.last && +el.dataset.i === S.last.line));
+  renderRegs();
+  const ps = pinState(5);
+  if (!S.last) exEl.innerHTML = 'Press <b>Step</b> to run the first line, or tap any register bit to flip it yourself. Every C statement turns into a write to a <b>register</b>, which is a group of 8 flip-flops. The flip-flops are wired directly to transistors at the pin.';
+  else if (S.last.manual) exEl.innerHTML = S.last.manual;
+  else exEl.innerHTML = `${S.last.html}<br><span class="asm">compiles to → ${S.last.asm}</span>`;
+  const rows = [['0', '0', 'hiz', 'Input, floating (Hi-Z)', 'PINB5 = ? (noise)'],
+                ['0', '1', 'pullup', 'Input + pull-up', 'LED clamps pin ≈1.9 V → reads 0, LED glows faintly'],
+                ['1', '0', 'out-low', 'Output LOW', 'pin sinks current, 0 V'],
+                ['1', '1', 'out-high', 'Output HIGH', 'pin sources ~14 mA, 5 V']];
+  modesEl.innerHTML = '<tr><td>DDRB5</td><td>PORTB5</td><td>PB5 mode</td><td>effect</td></tr>' +
+    rows.map(r => `<tr class="${r[2] === ps.mode ? 'cur' : ''}"><td>${r[0]}</td><td>${r[1]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('');
+}
+renderAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electronics &amp; Embedded Systems Sims | Ravi's Tech Lab</title>
+<meta name="description" content="Free interactive simulations that show how circuits and microcontrollers really work.">
+<style>
+  :root{--bg:#0b1020;--card:#131a2e;--line:#24304f;--text:#e6ecff;--muted:#9aa7c7;--accent:#4cc9f0;--amp:#ffb703}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+  header{padding:56px 20px 28px;text-align:center}
+  h1{margin:0 0 8px;font-size:clamp(28px,5vw,44px)}
+  h1 span{color:var(--accent)}
+  header p{margin:0 auto;max-width:640px;color:var(--muted)}
+  main{max-width:1040px;margin:0 auto;padding:12px 20px 48px;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit;text-decoration:none;transition:transform .15s,border-color .15s}
+  a.card:hover,a.card:focus-visible{transform:translateY(-3px);border-color:var(--accent);outline:none}
+  .tag{display:inline-block;font:12px ui-monospace,monospace;color:var(--amp);border:1px solid var(--amp);border-radius:999px;padding:2px 10px;margin-bottom:12px}
+  .card h2{margin:0 0 8px;font-size:20px}
+  .card p{margin:0 0 14px;color:var(--muted)}
+  .go{color:var(--accent);font-weight:600}
+  footer{text-align:center;color:var(--muted);font-size:14px;padding:0 20px 40px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Electronics &amp; <span>Embedded Systems</span> Sims</h1>
+  <p>Free interactive simulations that show what is really happening inside circuits and microcontrollers. Change a value and watch current, voltage and register bits respond.</p>
+</header>
+<main>
+  <a class="card" href="sims/rc-charging/">
+    <span class="tag">Circuits</span>
+    <h2>RC Charging &amp; Discharging</h2>
+    <p>Watch charge flow and voltage change as a capacitor fills and empties through a resistor. Live scope with 1&tau;&ndash;5&tau; markers.</p>
+    <span class="go">Open sim &rarr;</span>
+  </a>
+  <a class="card" href="sims/avr-gpio-registers/">
+    <span class="tag">Microcontrollers</span>
+    <h2>From C Code to Pin: AVR GPIO Registers</h2>
+    <p>Step through bare-metal Arduino Uno (ATmega328P) code and watch DDRB, PORTB and PINB switch the hardware inside pin PB5 (D13).</p>
+    <span class="go">Open sim &rarr;</span>
+  </a>
+</main>
+<footer>Ravi's Tech Lab &middot; Electronics &amp; Embedded Systems Sims</footer>
+</body>
+</html>

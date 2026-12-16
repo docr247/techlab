@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}} | Ravi's Tech Lab Sims</title>
+<meta name="description" content="{{ONE_LINE_CONCEPT}}">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:14px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block}
+  .readouts{display:grid;grid-template-columns:1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px} .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding-left:10px;min-height:4.5em}
+  details{margin-top:10px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>{{TITLE}}</h1>
+  <p class="sub">{{ONE_LINE_CONCEPT}}</p>
+</header>
+<main>
+  <section class="card stage"><canvas id="cv" aria-label="{{ARIA_DESCRIPTION}}"></canvas></section>
+  <aside>
+    <div class="card" id="controls"></div>
+    <div class="card" style="margin-top:12px"><div class="readouts" id="readouts"></div></div>
+    <div class="card" style="margin-top:12px"><p class="explain" id="explain"></p>
+      <details><summary>Learning objectives</summary><ul>{{OBJECTIVES_LI}}</ul></details>
+      <details><summary>Key equations</summary><p>{{EQUATIONS}}</p></details>
+    </div>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const T = SimCore.theme;
+// 1. state  2. controls  3. layout(w,h)  4. physics step(dt)  5. draw()  6. readouts/explain
+</script>
+</body>
+</html>

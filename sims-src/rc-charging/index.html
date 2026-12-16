@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC Charging &amp; Discharging | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Watch current flow and voltage change as a capacitor charges and discharges through a resistor.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:14px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block}
+  .row{display:flex;flex-wrap:wrap;gap:2px;margin-bottom:6px}
+  .readouts{display:grid;grid-template-columns:1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px} .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding-left:10px;min-height:6em;margin:0}
+  details{margin-top:10px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  .legend{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px;padding:8px 12px}
+  .bar{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,hsl(214,80%,55%),hsl(285,82%,57%),hsl(355,85%,60%))}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>RC Charging &amp; Discharging</h1>
+  <p class="sub">Watch charge flow and voltage change as a capacitor fills and empties through a resistor.</p>
+</header>
+<main>
+  <section class="card stage">
+    <canvas id="cv" aria-label="Animated RC circuit with battery, two-way switch, resistor and capacitor, plus a live graph of capacitor voltage and current"></canvas>
+    <div class="legend"><span>0 V</span><div class="bar"></div><span id="vmaxLbl">Vs</span><span style="margin-left:10px">wire colour = voltage</span></div>
+  </section>
+  <aside>
+    <div class="card">
+      <div class="row" id="modeRow"></div>
+      <div class="row" id="runRow"></div>
+      <div id="sliders"></div>
+    </div>
+    <div class="card" style="margin-top:12px"><div class="readouts" id="readouts"></div></div>
+    <div class="card" style="margin-top:12px"><p class="explain" id="explain"></p>
+      <details><summary>Learning objectives</summary><ul>
+        <li>Explain why current is largest the instant the switch closes and falls as the capacitor charges.</li>
+        <li>Use τ = RC to predict that V<sub>C</sub> reaches about 63% of V<sub>s</sub> after one time constant and about 99% after five.</li>
+        <li>Show that discharge current flows the opposite way and decays with the same τ.</li>
+        <li>Predict how changing R or C changes the speed but not the final voltage.</li>
+      </ul></details>
+      <details><summary>Key equations</summary><p>
+        τ = R·C<br>Charging: V<sub>C</sub> = V<sub>s</sub>(1 − e<sup>−t/τ</sup>), I = (V<sub>s</sub>/R)·e<sup>−t/τ</sup><br>
+        Discharging: V<sub>C</sub> = V<sub>0</sub>·e<sup>−t/τ</sup>, I = −(V<sub>0</sub>/R)·e<sup>−t/τ</sup><br>Q = C·V<sub>C</sub>, E = ½·C·V<sub>C</sub>²</p></details>
+    </div>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+
+/* ---------- 1. state ---------- */
+const S = { Vs: 5, R: 4.7e3, C: 1000e-6, Vc: 0, t: 0, mode: 'charge', speed: 1, flow: 'conventional',
+            phase: 0, tEvent: 0, marked: 0, I: 0 };
+const tau = () => S.R * S.C;
+const scope = new SC.Scope([
+  { name: 'V_C (V)', color: T.accent, max: 5 },
+  { name: 'I (mA)', color: T.warn, min: -1, max: 1 }
+]);
+
+/* ---------- 2. controls ---------- */
+const modeRow = document.getElementById('modeRow'), runRow = document.getElementById('runRow');
+const bCharge = SC.button(modeRow, '⚡ Charge', () => setMode('charge'), 'on');
+const bDis = SC.button(modeRow, '↺ Discharge', () => setMode('discharge'));
+const bPause = SC.button(runRow, '⏸ Pause', () => { loop.running ? loop.pause() : loop.play(); bPause.textContent = loop.running ? '⏸ Pause' : '▶ Play'; });
+SC.button(runRow, '⟲ Reset', () => { S.Vc = 0; S.t = 0; scope.clear(); setMode('charge'); });
+const bFlow = SC.button(runRow, 'Flow: conventional', () => {
+  S.flow = S.flow === 'conventional' ? 'electron' : 'conventional'; bFlow.textContent = 'Flow: ' + S.flow;
+});
+function setMode(m) {
+  S.mode = m; S.tEvent = S.t; S.marked = 0; scope.mark(S.t, m === 'charge' ? 'charge' : 'discharge');
+  bCharge.classList.toggle('on', m === 'charge'); bDis.classList.toggle('on', m === 'discharge');
+}
+const sl = document.getElementById('sliders');
+SC.slider(sl, { label: 'Battery V<sub>s</sub>', min: 1, max: 12, step: 0.5, value: S.Vs, unit: 'V',
+  onInput: v => { S.Vs = v; scope.traces[0].max = v * 1.05; document.getElementById('vmaxLbl').textContent = v + ' V'; } });
+SC.slider(sl, { label: 'Resistor R', min: 1, max: 22, step: 0.1, value: S.R / 1e3, format: v => v.toFixed(1) + ' kΩ',
+  onInput: v => S.R = v * 1e3 });
+SC.slider(sl, { label: 'Capacitor C', min: 100, max: 2200, step: 10, value: S.C * 1e6, format: v => v.toFixed(0) + ' µF',
+  onInput: v => S.C = v * 1e-6 });
+SC.slider(sl, { label: 'Playback', min: -2, max: 2, step: 1, value: 0, format: v => '×' + Math.pow(2, v),
+  onInput: v => S.speed = Math.pow(2, v) });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas(document.getElementById('cv'), w => w < 600 ? 0.8 : 1.25, (w, h) => {
+  const ch = h * 0.6;
+  const xL = w * 0.12, xA = w * 0.36, xP = xA + 46, xR = w * (w < 600 ? 0.8 : 0.84), yT = ch * 0.2, yB = ch * 0.88;
+  const yMid = (yT + yB) / 2, yD = yT + 46;
+  L = { w, h, ch, xL, xA, xP, xR, yT, yB, yD,
+    batTop: yMid - 34, batBot: yMid + 34, capTop: yMid - 28, capBot: yMid + 28,
+    rx1: xP + 28, rx2: xR - 30 };
+  // conventional-current paths (points listed in the direction + charge moves)
+  L.chargePath = new SC.Path([[xL, L.batTop], [xL, yT], [xA, yT], [xP, yT], [xR, yT], [xR, L.capTop],
+                              [xR, L.capBot], [xR, yB], [xL, yB], [xL, L.batBot]]);
+  L.disPath = new SC.Path([[xR, L.capTop], [xR, yT], [xP, yT], [xA, yD], [xA, yB], [xR, yB], [xR, L.capBot]]);
+});
+
+/* ---------- 4. physics ---------- */
+const loop = SC.loop(dt => {
+  const h = dt * S.speed, n = 20;              // sub-steps keep small-τ circuits stable
+  for (let i = 0; i < n && h > 0; i++) {
+    const I = S.mode === 'charge' ? (S.Vs - S.Vc) / S.R : -S.Vc / S.R;
+    S.Vc += I / S.C * (h / n); S.I = I; S.t += h / n;
+  }
+  if (h > 0) {
+    scope.push(S.t, [S.Vc, S.I * 1e3]);
+    const k = Math.floor((S.t - S.tEvent) / tau());
+    if (k > S.marked && k <= 5) { S.marked = k; scope.mark(S.tEvent + k * tau(), k + 'τ'); }
+    const Iref = 12 / 1e3;                     // 12 mA = fastest-looking flow
+    S.phase += (S.flow === 'electron' ? -1 : 1) * 260 * Math.abs(S.I) / Iref * dt * Math.min(S.speed, 2);
+  }
+  const I0 = S.Vs / S.R * 1e3; scope.traces[1].min = -I0 * 1.05; scope.traces[1].max = I0 * 1.05;
+  draw(); readouts();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const vmax = S.Vs, col = v => SC.voltColor(v, vmax);
+  const charging = S.mode === 'charge';
+  const vPivot = charging ? S.Vs : 0, cS = col(S.Vs), cC = col(S.Vc), c0 = col(0), cP = col(vPivot);
+
+  // wires
+  SC.wire(c, [[L.xL, L.batTop], [L.xL, L.yT], [L.xA, L.yT]], cS);            // battery + to contact A
+  SC.wire(c, [[L.xP, L.yT], [L.rx1, L.yT]], cP);                              // pivot to resistor
+  SC.wire(c, [[L.rx2, L.yT], [L.xR, L.yT], [L.xR, L.capTop]], cC);            // resistor to cap top
+  SC.wire(c, [[L.xR, L.capBot], [L.xR, L.yB], [L.xL, L.yB], [L.xL, L.batBot]], c0); // ground rail
+  SC.wire(c, [[L.xA, L.yD], [L.xA, L.yB]], c0);                               // discharge contact to ground
+  SC.ground(c, L.xL + 30, L.yB + 4);
+
+  SC.battery(c, L.xL, L.batTop, L.xL, L.batBot, cS, c0, '');
+  SC.text(c, L.xL - 14, (L.batTop + L.batBot) / 2, S.Vs + ' V', { align: 'right' });
+  SC.resistor(c, L.rx1, L.yT, L.rx2, L.yT, cP, cC, (S.R / 1e3).toFixed(1) + ' kΩ');
+  SC.capacitor(c, L.xR, L.capTop, L.xR, L.capBot, cC, c0, S.Vc / 12, '');
+  SC.text(c, L.xR + 26, (L.capTop + L.capBot) / 2, (S.C * 1e6).toFixed(0) + ' µF', { font: '12px system-ui' });
+
+  // switch
+  SC.terminal(c, L.xA, L.yT); SC.terminal(c, L.xA, L.yD);
+  SC.switchBlade(c, L.xP, L.yT, charging ? L.xA : L.xA, charging ? L.yT : L.yD, cP);
+  SC.text(c, L.xA - 8, L.yT - 14, 'charge', { align: 'right', color: T.dim, font: '11px system-ui' });
+  SC.text(c, L.xA - 8, L.yD, 'discharge', { align: 'right', color: T.dim, font: '11px system-ui' });
+
+  // moving charge (hidden inside battery and between capacitor plates)
+  const midB = (L.batTop + L.batBot) / 2, midC = (L.capTop + L.capBot) / 2;
+  const skip = p => (Math.abs(p[0] - L.xL) < 2 && p[1] > L.batTop + 6 && p[1] < L.batBot - 6) ||
+                    (Math.abs(p[0] - L.xR) < 2 && p[1] > L.capTop + 2 && p[1] < L.capBot - 2);
+  const alpha = Math.min(1, Math.abs(S.I) / (S.Vs / S.R) * 3);
+  SC.carriers(c, charging ? L.chargePath : L.disPath, S.phase, 22, S.flow, alpha, skip);
+
+  // VR annotation over resistor
+  const VR = charging ? S.Vs - S.Vc : -S.Vc;
+  SC.text(c, (L.rx1 + L.rx2) / 2, L.yT + 26, 'V_R = ' + Math.abs(VR).toFixed(2) + ' V', { align: 'center', color: T.dim, font: '12px ui-monospace, monospace' });
+  SC.text(c, L.xR - 22, midC, 'V_C = ' + S.Vc.toFixed(2) + ' V', { align: 'right', color: T.accent, font: 'bold 13px ui-monospace, monospace' });
+
+  // scope
+  const sx = 14, sy = L.ch + 6, sw = w - 28, sh = h - L.ch - 34;
+  scope.draw(c, sx, sy, sw, sh, Math.max(6 * tau(), 1));
+  SC.text(c, sx + sw - 4, sy + sh + 14, 'window = 6τ = ' + SC.fmt(6 * tau(), 's'), { align: 'right', color: T.dim, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & live explanation ---------- */
+const ro = document.getElementById('readouts'), ex = document.getElementById('explain');
+function readouts() {
+  const tt = (S.t - S.tEvent) / tau(), pct = S.Vc / S.Vs * 100;
+  ro.innerHTML = [
+    ['V_C', S.Vc.toFixed(3) + ' V'], ['Current I', SC.fmt(S.I, 'A')],
+    ['τ = RC', SC.fmt(tau(), 's')], ['t since switch', tt.toFixed(2) + ' τ'],
+    ['Charge Q', SC.fmt(S.C * S.Vc, 'C')], ['Energy ½CV²', SC.fmt(0.5 * S.C * S.Vc * S.Vc, 'J')],
+    ['Charged', pct.toFixed(1) + ' %'], ['Flow shown', S.flow]
+  ].map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('');
+  let msg;
+  if (S.mode === 'charge') {
+    if (pct < 5) msg = 'The capacitor is empty, so it has 0 V across it. All of the battery voltage drops across the resistor, giving the biggest possible current: I = V<sub>s</sub>/R.';
+    else if (pct < 98) msg = `Charge is piling up on the plates, so V<sub>C</sub> is rising (${pct.toFixed(0)}%). Less voltage is left across R, so the current keeps falling. After 1τ it reaches 63%, after 5τ about 99%.`;
+    else msg = 'Fully charged: V<sub>C</sub> ≈ V<sub>s</sub>, so there is no voltage left across R and the current is zero. The capacitor now behaves like an open circuit for DC.';
+  } else {
+    if (pct > 95) msg = 'The battery is disconnected. The charged capacitor is now the source and pushes current back through R in the <i>opposite</i> direction. Watch the current trace go negative.';
+    else if (pct > 1) msg = `As the capacitor empties, its voltage falls (${pct.toFixed(0)}% left), so it pushes less current. After each τ, only 37% of the voltage remains.`;
+    else msg = 'Fully discharged: no stored charge, no voltage and no current. Press Charge to go again.';
+  }
+  if (ex.dataset.m !== msg) { ex.innerHTML = msg; ex.dataset.m = msg; }
+}
+setMode('charge');
+</script>
+</body>
+</html>
