@@ -1,6 +1,8 @@
-# Electronics & Embedded Systems Sims
+# TechLab: Electronics & Embedded Systems Sims
 
-Interactive teaching simulations from **Ravi's Tech Lab**. Each sim is one self-contained HTML file with no external libraries, so it works offline and on GitHub Pages.
+Interactive teaching simulations from **Ravi's Tech Lab**.
+
+Live site: https://docr247.github.io/techlab/ Each sim is one self-contained HTML file with no external libraries, so it works offline and on GitHub Pages.
 
 | Sim | Topic | Page |
 | --- | --- | --- |
@@ -29,7 +31,7 @@ Then add a card for it in `index.html`.
 ## Embed a sim in another page
 
 ```html
-<iframe src="/electronics-sims/sims/rc-charging/" width="100%" height="900" style="border:0" loading="lazy" title="RC Charging & Discharging"></iframe>
+<iframe src="/techlab/sims/rc-charging/" width="100%" height="900" style="border:0" loading="lazy" title="RC Charging & Discharging"></iframe>
 ```
 
 ## Publish
