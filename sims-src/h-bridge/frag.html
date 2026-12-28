@@ -1,0 +1,130 @@
+<!--meta {"title":"H-Bridge: Forward, Reverse, Brake and Coast","sub":"Drive one wheel with the class motor() function and watch the L293D's four switches steer current through the motor one way or the other. PWM on the enable pin sets the speed.","lesson":"l17","aria":"An H-bridge of four switches between 12 volts and ground with a DC motor in the middle, the L293D inputs from the 74HC595 shift register, and a spinning wheel","vmax":12}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Explain how an H-bridge reverses a DC motor by changing which pair of switches is on.</li>
+<li>Use the L293D truth table to set forward, reverse, brake and coast.</li>
+<li>Explain how the PWM duty cycle on the enable pin sets the motor's speed.</li>
+<li>Read the class motor() function: speed &gt; 0 sets bit a, speed &lt; 0 sets bit b, abs(speed) is the PWM.</li>
+<!--notes-->
+<p>Average motor voltage ≈ 12 V × duty, so speed 150 → 150 ÷ 255 = 59% → about 7 V.<br>
+Left wheel M3: PWM on D6, direction bits 5 and 7 of the 74HC595.<br>
+Right wheel M4: PWM on D5, direction bits 0 and 6.<br>
+The L293D loses about 1.5–2 V inside it, so real motors get a bit less than this.</p>
+<!--simple-->
+<p>The four switches stand for the L293D's two half-bridges (each output is pulled either to the supply or to ground). The switches are shown half-lit for the PWM duty instead of flashing hundreds of times a second. The motor speeds up and slows down with a simple time constant.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { speed: 150, mode: 'run', w: 0, ang: 0, ph: 0, wheel: 'L', last: 'run' };
+const WH = { L: { name: 'left (M3)', pwm: 6, a: 5, b: 7, pn: 'PWML', an: 'LA', bn: 'LB' }, R: { name: 'right (M4)', pwm: 5, a: 0, b: 6, pn: 'PWMR', an: 'RA', bn: 'RB' } };
+function inputs() { // IN1, IN2, duty
+  if (S.mode === 'brake') return { in1: 1, in2: 1, d: 1 };
+  if (S.mode === 'coast' || S.speed === 0) return { in1: 0, in2: 0, d: 0 };
+  return { in1: S.speed > 0 ? 1 : 0, in2: S.speed < 0 ? 1 : 0, d: Math.abs(S.speed) / 255 };
+}
+function bridge() { // which switches conduct: q1 top-left, q2 bottom-left, q3 top-right, q4 bottom-right
+  const { in1, in2, d } = inputs(), en = d > 0;
+  return { q1: en && in1, q2: en && !in1, q3: en && in2, q4: en && !in2, vM: en ? (in1 - in2) * 12 * d : 0, d, in1, in2 };
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+let modeBtns = [];
+const sl = SC.slider(ctl, { label: 'speed', min: -255, max: 255, step: 1, value: S.speed, format: v => String(v), onInput: v => { S.speed = v; S.mode = 'run'; S.last = 'run'; modeBtns.forEach(b => b.classList.remove('on')); } });
+modeBtns = [SC.button(ctl, '■ Brake', () => setMode('brake')), SC.button(ctl, '○ Coast', () => setMode('coast'))];
+Kit.choice(ctl, 'Wheel', [['L', 'left M3'], ['R', 'right M4']], 'L', v => S.wheel = v);
+function setMode(m) { S.mode = m; S.last = m; modeBtns[0].classList.toggle('on', m === 'brake'); modeBtns[1].classList.toggle('on', m === 'coast'); }
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.8 : 1.9, (w, h) => {
+  const tall = w < 600;
+  const br = tall ? [w * 0.06, h * 0.06, w * 0.62, h * 0.6] : [w * 0.25, h * 0.06, w * 0.42, h * 0.88];
+  L = { w, h, tall, br, x1: br[0] + br[2] * 0.18, x2: br[0] + br[2] * 0.82, top: br[1] + br[3] * 0.1, bot: br[1] + br[3] * 0.9, mid: br[1] + br[3] * 0.5,
+    ic: tall ? [w * 0.04, h * 0.72, w * 0.56, h * 0.25] : [w * 0.01, h * 0.12, w * 0.21, h * 0.76], wheel: tall ? [w * 0.84, h * 0.32] : [w * 0.84, h * 0.45], wr: Math.min(w * 0.11, h * 0.18) };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  const B = bridge(), target = B.vM / 12; // wheel speed, -1..1
+  const tau = S.mode === 'brake' ? 0.08 : S.mode === 'coast' || B.d === 0 ? 1.6 : 0.35;
+  S.w += (target - S.w) * Math.min(1, dt / tau);
+  S.ang += S.w * dt * 9; S.ph += Math.abs(B.vM) / 12 * 140 * dt;
+  draw(B); explain(B);
+});
+
+/* ---------- 5. draw ---------- */
+function sw(c, x, y1, y2, on, d, label) { // a switch (transistor) drawn as a blade
+  SC.terminal(c, x, y1); SC.terminal(c, x, y2);
+  c.save(); c.globalAlpha = on ? 0.35 + 0.65 * d : 1;
+  SC.switchBlade(c, x, y2, on ? x : x + 16, on ? y1 : y1 + 8, on ? T.warn : T.wire); c.restore();
+  SC.text(c, x - 14, (y1 + y2) / 2, label, { align: 'right', color: on ? T.warn : T.dim, font: 'bold 12px system-ui' });
+}
+function draw(B) {
+  const c = view.ctx, { w, h, tall, x1, x2, top, bot, mid } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const vA = B.q1 ? 12 : B.q2 ? 0 : 6, vB = B.q3 ? 12 : B.q4 ? 0 : 6, fl = v => v === 6 ? T.wire : col(v);
+  // rails
+  SC.wire(c, [[x1 - 20, top], [x2 + 20, top]], col(12), 5); SC.text(c, (x1 + x2) / 2, top - 12, 'motor supply 12 V (EXT_PWR)', { align: 'center', color: col(12), font: '11px system-ui' });
+  SC.wire(c, [[x1 - 20, bot], [x2 + 20, bot]], col(0), 5); SC.text(c, (x1 + x2) / 2, bot + 14, 'GND', { align: 'center', color: T.dim, font: '11px system-ui' });
+  const a1 = top + (mid - top) * 0.25, a2 = top + (mid - top) * 0.75, b1 = mid + (bot - mid) * 0.25, b2 = mid + (bot - mid) * 0.75;
+  SC.wire(c, [[x1, top], [x1, a1]], col(12), 4); SC.wire(c, [[x2, top], [x2, a1]], col(12), 4);
+  sw(c, x1, a1, a2, B.q1, B.d, 'Q1'); sw(c, x2, a1, a2, B.q3, B.d, 'Q3');
+  SC.wire(c, [[x1, a2], [x1, b1]], fl(vA), 4); SC.wire(c, [[x2, a2], [x2, b1]], fl(vB), 4);
+  sw(c, x1, b1, b2, B.q2, B.d, 'Q2'); sw(c, x2, b1, b2, B.q4, B.d, 'Q4');
+  SC.wire(c, [[x1, b2], [x1, bot]], col(0), 4); SC.wire(c, [[x2, b2], [x2, bot]], col(0), 4);
+  // motor across the middle
+  const mx = (x1 + x2) / 2, mr = Math.min(30, (x2 - x1) * 0.16);
+  SC.wire(c, [[x1, mid], [mx - mr, mid]], fl(vA), 4); SC.wire(c, [[mx + mr, mid], [x2, mid]], fl(vB), 4);
+  c.save(); c.fillStyle = '#24304a'; c.strokeStyle = T.ink; c.lineWidth = 2; c.beginPath(); c.arc(mx, mid, mr, 0, 7); c.fill(); c.stroke(); c.restore();
+  SC.text(c, mx, mid, 'M', { align: 'center', font: 'bold 16px system-ui' });
+  SC.text(c, x1 + 6, mid - 12, 'OUT1', { color: T.dim, font: '10px system-ui' }); SC.text(c, x2 - 6, mid - 12, 'OUT2', { align: 'right', color: T.dim, font: '10px system-ui' });
+  // current path
+  let path = null;
+  if (B.vM > 0) path = [[x1, top], [x1, mid], [x2, mid], [x2, bot]];
+  else if (B.vM < 0) path = [[x2, top], [x2, mid], [x1, mid], [x1, bot]];
+  if (path) SC.carriers(c, new SC.Path(path), S.ph, 18, 'conventional', 0.4 + 0.6 * B.d, p => Math.hypot(p[0] - mx, p[1] - mid) < mr);
+  if (S.mode === 'brake' && Math.abs(S.w) > 0.03) { // braking current circulates through Q2/Q4 and the motor
+    const p2 = S.w > 0 ? [[x2, mid], [x2, bot - 2], [x1, bot - 2], [x1, mid], [x2, mid]] : [[x1, mid], [x1, bot - 2], [x2, bot - 2], [x2, mid], [x1, mid]];
+    SC.carriers(c, new SC.Path(p2), S.ph * 0 + S.ang * 30, 18, 'conventional', Math.min(1, Math.abs(S.w) * 2), p => Math.hypot(p[0] - mx, p[1] - mid) < mr);
+  }
+  // L293D / 74HC595 inputs
+  const [ix, iy, iw, ih] = L.ic, W = WH[S.wheel];
+  Kit.box(c, ix, iy, iw, ih, 'Inputs to the L293D');
+  const rows = [['IN1 (595 bit ' + W.a + ')', B.in1], ['IN2 (595 bit ' + W.b + ')', B.in2], ['EN (PWM D' + W.pwm + ')', B.d]];
+  rows.forEach(([n, v], i) => { const y = iy + (tall ? 32 : 40) + i * (tall ? 20 : 30);
+    SC.text(c, ix + 8, y, n, { color: T.dim, font: (tall ? '10.5px' : '11.5px') + ' system-ui' });
+    SC.text(c, ix + iw - 8, y, i === 2 ? (v === 0 ? 'LOW' : v === 1 ? 'HIGH' : Math.round(v * 100) + '% PWM') : v ? 'HIGH' : 'LOW', { align: 'right', color: (i === 2 ? v > 0 : v) ? col(5 * 2.4) : T.accent, font: 'bold ' + Kit.mono(tall ? 10.5 : 12) }); });
+  if (!tall) { // the 8 bits of dirBits
+    const bits = dirBits(B), by = iy + ih - 44, bw = (iw - 16) / 8;
+    SC.text(c, ix + 8, by - 12, 'dirBits sent to the 74HC595', { color: T.dim, font: '10.5px system-ui' });
+    for (let k = 7; k >= 0; k--) { const x = ix + 8 + (7 - k) * bw, on = bits >> k & 1, mine = k === W.a || k === W.b;
+      c.fillStyle = on ? 'hsl(355,70%,45%)' : T.bg; c.strokeStyle = mine ? T.warn : T.grid; c.lineWidth = mine ? 2 : 1;
+      c.fillRect(x + 1, by, bw - 3, 22); c.strokeRect(x + 1, by, bw - 3, 22);
+      SC.text(c, x + bw / 2, by + 11, String(on), { align: 'center', font: Kit.mono(11) }); SC.text(c, x + bw / 2, by + 32, String(k), { align: 'center', color: T.dim, font: '9px system-ui' }); }
+  }
+  // wheel
+  const [wx, wy] = L.wheel, wr = L.wr;
+  c.save(); c.translate(wx, wy); c.rotate(S.ang); c.strokeStyle = '#3b3f4a'; c.lineWidth = wr * 0.28; c.beginPath(); c.arc(0, 0, wr * 0.86, 0, 7); c.stroke();
+  c.strokeStyle = T.ink; c.lineWidth = 3; for (let k = 0; k < 6; k++) { c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(k * Math.PI / 3) * wr * 0.7, Math.sin(k * Math.PI / 3) * wr * 0.7); c.stroke(); } c.restore();
+  SC.text(c, wx, wy + wr + 18, Math.abs(S.w) < 0.02 ? 'stopped' : (S.w > 0 ? 'forward ' : 'backward ') + Math.round(Math.abs(S.w) * 250) + ' rpm', { align: 'center', color: T.ink, font: '12px system-ui' });
+  SC.text(c, wx, wy - wr - 12, WH[S.wheel].name + ' wheel', { align: 'center', color: T.dim, font: '11px system-ui' });
+}
+function dirBits(B) { const W = WH[S.wheel]; let v = 0; if (B.in1) v |= 1 << W.a; if (B.in2) v |= 1 << W.b; return v; }
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain(B) {
+  const W = WH[S.wheel], mode = S.mode === 'brake' ? 'brake' : B.d === 0 ? 'coast' : B.vM > 0 ? 'forward' : 'reverse';
+  Kit.readouts([['Mode', mode], ['Duty', Math.round(B.d * 100) + '%'], ['Motor V', (B.vM >= 0 ? '+' : '') + B.vM.toFixed(1) + ' V'], ['IN1 / IN2', B.in1 + ' / ' + B.in2], ['dirBits', '0b' + dirBits(B).toString(2).padStart(8, '0')], ['Wheel', Math.round(S.w * 250) + ' rpm']]);
+  const call = S.mode === 'run' ? `motor(${W.pn}, ${W.an}, ${W.bn}, ${S.speed});` : S.mode === 'coast' ? `motor(${W.pn}, ${W.an}, ${W.bn}, 0);  // coast` : `// brake: both direction bits 1, PWM 255`;
+  $('code').innerHTML = [`<span class="cm">// ${W.name}: PWM on D${W.pwm}, direction bits ${W.a} and ${W.b}</span>`, `<span class="fn">${call}</span>`].map(l => `<span class="ln">${l}</span>`).join('');
+  let t;
+  if (mode === 'forward') t = `<b>Forward.</b> speed = ${S.speed} &gt; 0, so motor() sets bit ${W.a} (IN1 HIGH) and clears bit ${W.b} (IN2 LOW). <b>Q1 and Q4</b> conduct: current flows from 12 V through Q1, left to right through the motor, then Q4 to ground. analogWrite(${W.pwm}, ${S.speed}) gives ${Math.round(B.d * 100)}% duty, so the motor averages about ${B.vM.toFixed(1)} V.`;
+  else if (mode === 'reverse') t = `<b>Reverse.</b> speed = ${S.speed} &lt; 0, so motor() sets bit ${W.b} (IN2 HIGH) instead. Now <b>Q3 and Q2</b> conduct, so the current goes through the motor the other way, right to left, and the wheel turns backwards. abs(${S.speed}) = ${Math.abs(S.speed)} is the PWM duty.`;
+  else if (mode === 'brake') t = '<b>Brake.</b> IN1 and IN2 are both HIGH with EN on, so both motor ends are held at the same voltage. The spinning motor acts as a generator into a short circuit, so its own current fights the rotation and it stops fast. (The class motor() function never does this: it coasts.)';
+  else t = '<b>Coast.</b> EN is LOW (speed 0), so all four switches are off and the motor is disconnected. Nothing drives or brakes it, so the wheel slows down gently by friction. This is what motor(..., 0) does.';
+  Kit.explain(t);
+  const rows = [['HIGH (PWM)', 'HIGH', 'LOW', 'forward'], ['HIGH (PWM)', 'LOW', 'HIGH', 'reverse'], ['HIGH', 'equal', 'equal', 'brake'], ['LOW', 'any', 'any', 'coast']];
+  Kit.table($('tbl'), ['EN', 'IN1', 'IN2', 'Motor'], rows, ['forward', 'reverse', 'brake', 'coast'].indexOf(mode));
+}

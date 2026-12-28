@@ -108,6 +108,72 @@ window.COURSE = {
     "l10"
    ],
    "hidden": false
+  },
+  {
+   "id": "adc-ldr",
+   "title": "ADC: from light to a number",
+   "href": "sims/adc-ldr/",
+   "lessons": [
+    "l11",
+    "l12"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "pwm-average",
+   "title": "PWM: duty cycle and average voltage",
+   "href": "sims/pwm-average/",
+   "lessons": [
+    "l13",
+    "l14"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "robot-pinmap",
+   "title": "The maze robot: pin map and power",
+   "href": "sims/robot-pinmap/",
+   "lessons": [
+    "l15",
+    "l16"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "h-bridge",
+   "title": "H-bridge: forward, reverse, brake and coast",
+   "href": "sims/h-bridge/",
+   "lessons": [
+    "l17"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "differential-drive",
+   "title": "Drive straight and turn 90°",
+   "href": "sims/differential-drive/",
+   "lessons": [
+    "l18"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "ultrasonic-echo",
+   "title": "Ultrasonic sensor: timing an echo",
+   "href": "sims/ultrasonic-echo/",
+   "lessons": [
+    "l19"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "ir-trip",
+   "title": "IR sensors: setting the trip point",
+   "href": "sims/ir-trip/",
+   "lessons": [
+    "l20"
+   ],
+   "hidden": false
   }
  ],
  "lessons": [
@@ -1175,7 +1241,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "adc-ldr"
+   ]
   },
   {
    "id": "l12",
@@ -1227,7 +1295,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "adc-ldr"
+   ]
   },
   {
    "id": "l13",
@@ -1286,7 +1356,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "pwm-average"
+   ]
   },
   {
    "id": "l14",
@@ -1338,7 +1410,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "pwm-average"
+   ]
   },
   {
    "id": "l15",
@@ -1397,7 +1471,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "robot-pinmap"
+   ]
   },
   {
    "id": "l16",
@@ -1456,7 +1532,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "robot-pinmap"
+   ]
   },
   {
    "id": "l17",
@@ -1515,7 +1593,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "h-bridge"
+   ]
   },
   {
    "id": "l18",
@@ -1574,7 +1654,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "differential-drive"
+   ]
   },
   {
    "id": "l19",
@@ -1633,7 +1715,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "ultrasonic-echo"
+   ]
   },
   {
    "id": "l20",
@@ -1692,7 +1776,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "ir-trip"
+   ]
   },
   {
    "id": "l21",

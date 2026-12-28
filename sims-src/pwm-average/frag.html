@@ -1,0 +1,101 @@
+<!--meta {"title":"PWM: Duty Cycle and Average Voltage","sub":"Set analogWrite() and watch the pin switch on and off hundreds of times a second. Slow time down to see the pulses, and speed it up to see why the LED looks dimmed and the meter reads the average.","lesson":"l13","aria":"A PWM waveform on an Arduino pin with its average voltage line, driving an LED through a resistor, with a multimeter reading the average"}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Describe a PWM signal: on time, off time, period and frequency.</li>
+<li>Calculate the duty cycle (value ÷ 255) and the average voltage (5 V × duty).</li>
+<li>Explain why the LED looks dimmer: it flickers too fast for the eye, which sees the average.</li>
+<li>Name the Uno's PWM pins (3, 5, 6, 9, 10, 11) and predict analogWrite() on a non-PWM pin and with values above 255.</li>
+<!--notes-->
+<p>Duty = value ÷ 255. V<sub>avg</sub> = 5 V × duty.<br>
+analogWrite(10, 191): 191 ÷ 255 = 75% → 3.75 V average.<br>
+Pins 3, 9, 10, 11: about 490 Hz (period 2.04 ms). Pins 5 and 6: about 980 Hz (1.02 ms).<br>
+The value is stored in 8 bits, so 300 wraps to 300 − 256 = 44.</p>
+<!--simple-->
+<p>The LED's brightness is shown as proportional to the average current. Real eyes see brightness roughly logarithmically, so a 50% duty cycle looks brighter than "half".</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const PINS = { 10: { f: 490.2, pwm: true }, 5: { f: 976.6, pwm: true }, 12: { f: 0, pwm: false } };
+const SPEEDS = [[1, 'real speed'], [0.1, '÷10'], [0.01, '÷100'], [0.001, '÷1000']];
+const S = { val: 127, pin: 10, k: 0.001, ts: 0, fade: false, dir: 1, hist: [], last: 'start' };
+const eff = () => { const v = Math.round(S.val); if (!PINS[S.pin].pwm) return v >= 128 ? 255 : 0; return v & 255; };
+const duty = () => eff() / 255;
+function sig(t) { const p = PINS[S.pin], d = duty(); if (!p.pwm || d === 0 || d === 1) return d >= 0.999 ? 1 : 0; return ((t * p.f) % 1) < d ? 1 : 0; }
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const sl = SC.slider(ctl, { label: 'analogWrite', min: 0, max: 300, step: 1, value: S.val, format: v => (v > 255 && PINS[S.pin].pwm) ? `${v} → ${v & 255}` : String(v), onInput: v => { S.val = v; S.last = 'val'; } });
+Kit.choice(ctl, 'Pin', [[10, '10 (490 Hz)'], [5, '5 (980 Hz)'], [12, '12 (no PWM)']], 10, v => { S.pin = +v; S.last = 'pin'; sl.dispatchEvent(new Event('input')); });
+Kit.choice(ctl, 'Time', SPEEDS, S.k, v => { S.k = +v; });
+const bF = SC.button(ctl, 'Fade loop: off', () => { S.fade = !S.fade; bF.textContent = 'Fade loop: ' + (S.fade ? 'on' : 'off'); bF.classList.toggle('on', S.fade); });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.75 : 2.1, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, plot: tall ? [36, h * 0.08, w - 50, h * 0.42] : [50, h * 0.12, w * 0.6, h * 0.66],
+        led: tall ? [w * 0.3, h * 0.78] : [w * 0.8, h * 0.32], meter: tall ? [w * 0.56, h * 0.66, w * 0.4, h * 0.22] : [w * 0.71, h * 0.56, w * 0.24, h * 0.26] };
+});
+
+/* ---------- 4. step ---------- */
+let seen = 0;
+SC.loop(dt => {
+  if (S.fade && dt > 0) { S.val += S.dir * 120 * dt; if (S.val >= 255) { S.val = 255; S.dir = -1; } if (S.val <= 0) { S.val = 0; S.dir = 1; } sl.value = Math.round(S.val); sl.dispatchEvent(new Event('input')); S.last = 'fade'; }
+  S.ts += dt * S.k; const p = PINS[S.pin];
+  // what the eye sees: flicker if the slowed-down frequency is below ~25 Hz, otherwise the average
+  const fSeen = p.pwm ? p.f * S.k : 0;
+  const target = (fSeen < 25 && p.pwm && duty() > 0 && duty() < 1) ? sig(S.ts) : duty();
+  seen += (target - seen) * Math.min(1, dt * (fSeen < 25 ? 40 : 8));
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const p = PINS[S.pin], d = duty(), [px, py, pw, ph] = L.plot, win = p.pwm ? 4 / p.f : 0.008, t0 = S.ts - win;
+  const X = t => px + (t - t0) / win * pw, Y = v => py + ph - v / 5 * (ph - 10) - 5;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  if (p.pwm) for (let k = Math.ceil(t0 * p.f); k / p.f < S.ts; k++) { c.strokeStyle = T.grid; c.beginPath(); c.moveTo(X(k / p.f), py); c.lineTo(X(k / p.f), py + ph); c.stroke(); }
+  c.strokeStyle = col(5); c.lineWidth = 2.5; c.beginPath();
+  let prev = sig(t0); c.moveTo(X(t0), Y(prev * 5));
+  for (let k = 1; k <= 1200; k++) { const t = t0 + win * k / 1200, s2 = sig(t); if (s2 !== prev) { c.lineTo(X(t), Y(prev * 5)); c.lineTo(X(t), Y(s2 * 5)); prev = s2; } }
+  c.lineTo(X(S.ts), Y(prev * 5)); c.stroke();
+  c.save(); c.setLineDash([6, 5]); c.strokeStyle = T.warn; c.lineWidth = 2; c.beginPath(); c.moveTo(px, Y(5 * d)); c.lineTo(px + pw, Y(5 * d)); c.stroke(); c.restore();
+  SC.text(c, px + pw - 6, Y(5 * d) - 10, `average ${(5 * d).toFixed(2)} V`, { align: 'right', color: T.warn, font: 'bold 11px system-ui' });
+  SC.text(c, px - 6, Y(5), '5 V', { align: 'right', color: T.dim, font: '10px system-ui' }); SC.text(c, px - 6, Y(0), '0 V', { align: 'right', color: T.dim, font: '10px system-ui' });
+  const per = p.pwm ? 1 / p.f : 0;
+  SC.text(c, px, py - 12, p.pwm ? `Pin ${S.pin}: ${p.f.toFixed(0)} Hz, period ${(per * 1000).toFixed(2)} ms · on ${(per * d * 1000).toFixed(2)} ms, off ${(per * (1 - d) * 1000).toFixed(2)} ms` : `Pin 12 has no PWM: it is just ${d ? 'HIGH' : 'LOW'}`, { color: T.dim, font: '11px system-ui' });
+  SC.text(c, px, py + ph + 14, S.k === 1 ? 'real time: 4 periods shown' : `time slowed ${SPEEDS.find(s => s[0] === S.k)[1]}`, { color: T.dim, font: '10px system-ui' });
+  // LED with resistor
+  const [lx, ly] = L.led, lit = seen, sv = sig(S.ts) * 5;
+  SC.wire(c, [[lx - 80, ly], [lx - 52, ly]], col(S.k < 0.02 ? sv : 5 * d), 4); SC.text(c, lx - 84, ly, 'D' + S.pin, { align: 'right', font: 'bold 11px system-ui' });
+  SC.resistor(c, lx - 52, ly, lx - 14, ly, col(S.k < 0.02 ? sv : 5 * d), col(Math.min(2, sv)), tall ? '' : '220 Ω');
+  SC.led(c, lx - 14, ly, lx + 30, ly, col(2), col(0), lit, 0);
+  SC.wire(c, [[lx + 30, ly], [lx + 50, ly]], col(0), 4); SC.ground(c, lx + 50, ly + 1);
+  SC.text(c, lx + 8, ly + 34, S.k < 0.02 && p.pwm && d > 0 && d < 1 ? 'you can see it flicker' : `looks ${Math.round(lit * 100)}% bright`, { align: 'center', color: T.dim, font: '11px system-ui' });
+  // multimeter reads the average
+  const [mx, my, mw, mh] = L.meter;
+  Kit.box(c, mx, my, mw, mh, 'Multimeter (DC V)', { fill: '#1d2a22' });
+  SC.text(c, mx + mw / 2, my + mh * 0.62, (5 * d).toFixed(2) + ' V', { align: 'center', color: T.good, font: 'bold ' + Kit.mono(tall ? 17 : 20) });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+$('code').innerHTML = '';
+function explain() {
+  const p = PINS[S.pin], v = Math.round(S.val), e = eff(), d = duty();
+  $('code').innerHTML = `<span class="ln"><span class="fn">analogWrite</span>(<span class="num">${S.pin}</span>, <span class="num">${v}</span>);  <span class="cm">// duty ${(d * 100).toFixed(0)}% → ${(5 * d).toFixed(2)} V average</span></span>`;
+  Kit.readouts([['Value', v === e ? v : v + '→' + e], ['Duty', (d * 100).toFixed(1) + '%'], ['Average', (5 * d).toFixed(2) + ' V'], ['Frequency', p.pwm ? p.f.toFixed(0) + ' Hz' : '–'], ['Period', p.pwm ? (1000 / p.f).toFixed(2) + ' ms' : '–'], ['On time', p.pwm ? (1000 * d / p.f).toFixed(2) + ' ms' : '–']]);
+  let t;
+  if (!p.pwm) t = `<b>Pin 12 has no PWM hardware.</b> analogWrite() can only switch it fully on or off: values below 128 give LOW and 128 or more give HIGH. ${v} → <b>${e ? 'HIGH (5 V)' : 'LOW (0 V)'}</b>. Use pin 3, 5, 6, 9, 10 or 11 for dimming.`;
+  else if (v > 255) t = `<b>${v} is too big for 8 bits.</b> The duty cycle is stored in one byte, so ${v} wraps round to ${v} − 256 = <b>${e}</b>. The LED is dimmer than you expect. Keep values from 0 to 255 (divide an analogRead() value by 4 first).`;
+  else if (e === 0) t = '<b>analogWrite(pin, 0)</b> keeps the pin LOW all the time: 0% duty, 0 V, LED off.';
+  else if (e === 255) t = '<b>analogWrite(pin, 255)</b> keeps the pin HIGH all the time: 100% duty, 5 V, full brightness.';
+  else if (S.k < 0.02) t = `<b>Slow motion.</b> The pin is either 5 V or 0 V, never in between. It is HIGH for ${(d * 100).toFixed(0)}% of each ${(1000 / p.f).toFixed(2)} ms period. Slowed down this much, you can see the LED blink. Choose "real speed" to see what your eye sees.`;
+  else t = `<b>Real speed: ${p.f.toFixed(0)} pulses a second.</b> That is far too fast for your eye, so it sees the average: ${v} ÷ 255 = ${(d * 100).toFixed(0)}% duty, so 5 V × ${d.toFixed(2)} = <b>${(5 * d).toFixed(2)} V</b> on average. The multimeter averages too, which is why it reads ${(5 * d).toFixed(2)} V even though the pin is never at that voltage.`;
+  Kit.explain(t);
+  const rows = [[0, '0%', '0 V'], [64, '25%', '1.25 V'], [127, '50%', '2.49 V'], [191, '75%', '3.75 V'], [255, '100%', '5 V']];
+  let cur = -1; rows.forEach((r, i) => { if (Math.abs(r[0] - e) < 8) cur = i; });
+  Kit.table($('tbl'), ['Value', 'Duty', 'Average'], rows, cur);
+}

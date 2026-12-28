@@ -1,0 +1,128 @@
+<!--meta {"title":"Ultrasonic Sensor: Timing an Echo","sub":"Send a 10 µs trigger, watch the 40 kHz burst travel to the wall and back, and see the echo pin stay HIGH for the round trip. Then convert the time to centimetres the way readCm() does.","lesson":"l19","aria":"Side view of an HC-SR04 sensor sending a sound burst to a wall and receiving the echo, with the trigger and echo timing diagram underneath","legend":false}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Explain how the HC-SR04 measures distance with sound: trigger, burst, echo.</li>
+<li>Time the echo with pulseIn() and convert it: cm = t × 0.034 ÷ 2.</li>
+<li>Explain the limits: minimum range, beam angle, and what happens when no echo returns.</li>
+<li>Use a pulseIn() timeout so a missed echo can't freeze the robot.</li>
+<!--notes-->
+<p>Sound travels about 343 m/s at 20 °C = 0.0343 cm/µs.<br>
+The echo time covers the trip there and back, so divide by 2: about 58 µs per cm.<br>
+30 cm (one maze square) → 1764 µs. pulseIn(ECHO, HIGH, 30000) gives up after 30 ms (about 5 m) and returns 0.<br>
+Speed of sound ≈ 331 + 0.6 × T(°C) m/s, so a hot room reads a little short.</p>
+<!--simple-->
+<p>Sound is drawn as rings moving at a slowed-down speed: the times shown are the real ones. Real echoes also depend on the wall's surface; soft or angled surfaces can scatter the sound away.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { d: 30, ang: 0, temp: 25, wall: true, t: 0, phase: 'idle', auto: true, res: null, pause: 0 };
+const vSound = () => 331.3 + 0.606 * S.temp; // m/s
+function ping() { // the real timing of one measurement, in µs
+  const v = vSound() * 1e-4; // cm per µs
+  const ok = S.wall && Math.abs(S.ang) <= 15 && S.d >= 2 && S.d <= 400;
+  const tEcho = ok ? 2 * S.d / v : 0;
+  const read = ok ? tEcho * 0.034 / 2 : 999;
+  return { ok, tEcho, read, start: 10 + 200 }; // trigger 10 µs, then 8 cycles at 40 kHz = 200 µs; ECHO goes HIGH as the burst ends
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.slider(ctl, { label: 'Wall distance', min: 1, max: 450, step: 1, value: S.d, format: v => v + ' cm', onInput: v => { S.d = v; } });
+SC.slider(ctl, { label: 'Wall angle', min: -40, max: 40, step: 1, value: 0, format: v => v + '°', onInput: v => S.ang = v });
+SC.slider(ctl, { label: 'Room temp', min: 0, max: 45, step: 1, value: S.temp, format: v => v + ' °C', onInput: v => S.temp = v });
+SC.button(ctl, '📡 Ping', () => startPing());
+const bA = SC.button(ctl, 'Auto ping: on', () => { S.auto = !S.auto; bA.textContent = 'Auto ping: ' + (S.auto ? 'on' : 'off'); });
+const bW = SC.button(ctl, 'Wall: present', () => { S.wall = !S.wall; bW.textContent = 'Wall: ' + (S.wall ? 'present' : 'removed'); });
+function startPing() { S.p = ping(); S.t = 0; S.phase = 'run'; }
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.85 : 2.1, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, side: [0, 0, w, h * (tall ? 0.46 : 0.5)], tim: [tall ? 74 : 86, h * (tall ? 0.52 : 0.56), w - (tall ? 86 : 116), h * (tall ? 0.34 : 0.3)] };
+});
+
+/* ---------- 4. step ---------- */
+// The animation plays one ping in ~2.6 s of screen time whatever the distance, so time is slowed by a varying factor.
+SC.loop(dt => {
+  if (S.phase === 'run') {
+    const p = S.p, total = p.start + (p.ok ? p.tEcho : 30000 * 0.08) + 300;
+    S.t += dt / 2.6 * total;
+    if (S.t >= total) { S.phase = 'done'; S.res = p; S.pause = 0.9; }
+  } else if (S.auto) { S.pause -= dt; if (S.pause <= 0) startPing(); }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [sx, sy, sw, sh] = L.side, p = S.p || ping();
+  const x0 = sx + (tall ? 70 : 110), maxCm = Math.max(60, Math.min(460, S.d * 1.25)), X = cm => x0 + cm / maxCm * (sw - x0 - 20), cy = sy + sh * 0.5;
+  // floor and ruler
+  c.strokeStyle = T.grid; c.beginPath(); c.moveTo(sx + 10, sy + sh - 18); c.lineTo(sx + sw - 10, sy + sh - 18); c.stroke();
+  const stepCm = maxCm > 200 ? 100 : maxCm > 100 ? 50 : 10;
+  for (let cm = 0; cm <= maxCm; cm += stepCm) SC.text(c, X(cm), sy + sh - 6, cm + ' cm', { align: 'center', color: T.dim, font: '10px system-ui' });
+  // sensor: two transducers
+  Kit.box(c, x0 - 58, cy - 34, 52, 68, '');
+  [cy - 16, cy + 16].forEach((y, i) => { c.fillStyle = '#c6ccd8'; c.beginPath(); c.arc(x0 - 18, y, 12, 0, 7); c.fill(); SC.text(c, x0 - 52, y, i ? 'R' : 'T', { font: 'bold 11px system-ui', color: T.ink }); });
+  SC.text(c, x0 - 32, cy - 44, 'HC-SR04', { align: 'center', color: T.dim, font: '10px system-ui' });
+  // wall
+  const wx = X(S.d);
+  if (S.wall) { c.save(); c.translate(wx, cy); c.rotate(S.ang * Math.PI / 180); c.fillStyle = '#5c667f'; c.fillRect(0, -sh * 0.38, 10, sh * 0.76); c.restore();
+    SC.text(c, wx + 14, cy - sh * 0.4 + 8, S.d + ' cm' + (S.ang ? ` at ${S.ang}°` : ''), { color: T.ink, font: '11px system-ui' }); }
+  // sound in flight
+  if (S.phase === 'run') {
+    const v = vSound() * 1e-4, tb = S.t - S.p.start; // timed from when ECHO goes HIGH
+    if (tb > 0) {
+      const out = Math.min(tb * v, S.wall ? S.d : maxCm * 1.2);
+      c.save(); c.strokeStyle = T.accent; c.lineWidth = 2;
+      for (let k = 0; k < 4; k++) { const r = out - k * 0.6 * maxCm / 60; if (r <= 0) continue; c.globalAlpha = 0.8 - k * 0.18; c.beginPath(); c.arc(x0 - 6, cy - 16, X(r) - X(0), -0.32, 0.32); c.stroke(); }
+      c.restore();
+      if (S.wall && tb * v > S.d) { // reflected part
+        const back = tb * v - S.d, ok = Math.abs(S.ang) <= 15;
+        c.save(); c.strokeStyle = ok ? T.warn : T.bad; c.lineWidth = 2;
+        for (let k = 0; k < 4; k++) { const r = back - k * 0.6 * maxCm / 60; if (r <= 0 || r > S.d + 5) continue; c.globalAlpha = 0.8 - k * 0.18;
+          c.beginPath(); const a0 = Math.PI - 0.32 + (ok ? 0 : 4 * S.ang * Math.PI / 180), a1 = Math.PI + 0.32 + (ok ? 0 : 4 * S.ang * Math.PI / 180); c.arc(wx, cy, X(r) - X(0), a0, a1); c.stroke(); }
+        c.restore();
+      }
+    }
+  }
+  // timing diagram: TRIG, ECHO
+  const [px, py, pw, ph] = L.tim, total = p.start + (p.ok ? p.tEcho : 30000 * 0.08) + 300, TX = t => px + t / total * pw, rowH = ph / 3;
+  const row = (i, name, fn, colr) => { const y0 = py + rowH * i + rowH * 0.8, y1 = py + rowH * i + rowH * 0.2;
+    SC.text(c, px - 8, (y0 + y1) / 2, name, { align: 'right', color: T.dim, font: (tall ? '10px' : '11px') + ' system-ui' });
+    c.strokeStyle = colr; c.lineWidth = 2; c.beginPath(); let prev = fn(0); c.moveTo(px, prev ? y1 : y0);
+    const tEnd = S.phase === 'run' ? Math.min(S.t, total) : total;
+    for (let k = 1; k <= 600; k++) { const t = k / 600 * tEnd, v = fn(t); if (v !== prev) { c.lineTo(TX(t), prev ? y1 : y0); c.lineTo(TX(t), v ? y1 : y0); prev = v; } }
+    c.lineTo(TX(tEnd), prev ? y1 : y0); c.stroke(); };
+  row(0, 'TRIG (D9)', t => t < 10 ? 1 : 0, T.good);
+  row(1, 'burst', t => t > 10 && t < 210 ? (Math.floor((t - 10) / 12.5) % 2) : 0, T.accent);
+  row(2, 'ECHO (D10)', t => p.ok ? (t > p.start && t < p.start + p.tEcho ? 1 : 0) : 0, T.warn);
+  if (p.ok) { const a = TX(p.start), b = TX(p.start + p.tEcho), y = py + ph + 8;
+    c.strokeStyle = T.warn; c.beginPath(); c.moveTo(a, y); c.lineTo(b, y); c.stroke();
+    SC.text(c, (a + b) / 2, y + 12, `echo HIGH for ${Math.round(p.tEcho)} µs`, { align: 'center', color: T.warn, font: 'bold 11px system-ui' }); }
+  else SC.text(c, px + pw / 2, py + ph + 18, 'no echo: pulseIn() times out after 30,000 µs and returns 0', { align: 'center', color: T.bad, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const p = S.res || ping(), v = vSound();
+  Kit.readouts([['True distance', S.wall ? S.d + ' cm' : 'none'], ['Echo time', p.ok ? Math.round(p.tEcho) + ' µs' : '0 (timeout)'], ['readCm()', p.ok ? p.read.toFixed(1) + ' cm' : '999'],
+    ['Error', p.ok ? (p.read - S.d).toFixed(1) + ' cm' : '–'], ['Sound', v.toFixed(0) + ' m/s'], ['µs per cm', (2e4 / v).toFixed(1)]]);
+  $('code').innerHTML = ['<span class="kw">long</span> t = <span class="fn">pulseIn</span>(ECHO, HIGH, <span class="num">30000</span>);  <span class="cm">// µs</span>',
+    `<span class="kw">if</span> (t == <span class="num">0</span>) <span class="kw">return</span> <span class="num">999</span>;   <span class="cm">// no echo</span>`,
+    `<span class="kw">return</span> t * <span class="num">0.034</span> / <span class="num">2</span>;   <span class="cm">// ${p.ok ? Math.round(p.tEcho) + ' × 0.034 ÷ 2 = ' + p.read.toFixed(1) + ' cm' : 'returns 999'}</span>`].map(l => `<span class="ln">${l}</span>`).join('');
+  let t;
+  if (!S.wall) t = '<b>Nothing in front.</b> The burst never comes back, so the echo pin never goes HIGH. pulseIn() waits up to its 30 ms timeout, returns 0, and readCm() returns 999: "no wall".';
+  else if (Math.abs(S.ang) > 15) t = `<b>The wall is angled ${Math.abs(S.ang)}°.</b> The sound bounces off at an angle and misses the receiver, so there is no echo and readCm() returns 999. The HC-SR04 only works well within about ±15° of straight on.`;
+  else if (S.d < 2) t = '<b>Too close.</b> Under about 2–3 cm the echo returns before the sensor has finished its burst, so the reading is unreliable. Keep the sensor back from the front of the robot.';
+  else if (S.d > 400) t = '<b>Too far.</b> The echo is too weak beyond about 4 m, so the sensor gives up. In a maze of 30 cm squares this never matters.';
+  else t = `<b>${S.phase === 'run' ? 'Pinging…' : 'Measured.'}</b> A 10 µs pulse on TRIG makes the sensor send 8 cycles of 40 kHz sound. ECHO stays HIGH while the sound goes to the wall and back: ${Math.round(p.tEcho)} µs. Halve it for one way: ${Math.round(p.tEcho)} × 0.034 ÷ 2 = <b>${p.read.toFixed(1)} cm</b>.` +
+    (Math.abs(p.read - S.d) > 0.5 ? ` At ${S.temp} °C sound travels at ${v.toFixed(0)} m/s, not the 340 m/s that 0.034 assumes, so the reading is ${Math.abs(p.read - S.d).toFixed(1)} cm ${p.read < S.d ? 'short' : 'long'}.` : '');
+  Kit.explain(t);
+  const rows = [[10, 588], [20, 1176], [30, 1764], [60, 3529], [90, 5294]].map(([cm, us]) => [cm + ' cm', us + ' µs', cm === 30 ? 'one maze square' : cm === 90 ? 'three squares' : '']);
+  Kit.table($('tbl'), ['Distance', 'Echo time (at 0.034 cm/µs)', ''], rows, [10, 20, 30, 60, 90].indexOf(S.d));
+}
+startPing();

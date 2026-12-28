@@ -1,0 +1,113 @@
+<!--meta {"title":"ADC: From Light to a Number","sub":"Change the light on an LDR and follow the voltage divider into pin A1, where the 10-bit ADC turns it into a number from 0 to 1023. Watch analogRead() sample a changing signal.","lesson":"l11","aria":"A 5 volt divider made of an LDR and a 10 kilohm resistor feeds pin A1 and the ADC, next to a graph of the input voltage over time with the sampled readings"}-->
+<!--below-->
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>State the Uno's ADC facts: six analog pins, 10 bits, readings 0 to 1023.</li>
+<li>Work out the resolution: 5 V ÷ 1024 ≈ 4.9 mV per step.</li>
+<li>Convert a reading to a voltage: V = reading × 5 ÷ 1024.</li>
+<li>Explain how an LDR and a fixed resistor make a voltage that changes with light.</li>
+<li>Show that analogRead() takes samples at points in time, so a fast change between samples is missed.</li>
+<!--notes-->
+<p>reading = V<sub>in</sub> × 1024 ÷ 5 (rounded down, at most 1023)<br>
+V = reading × 5 ÷ 1024. One step = 4.88 mV.<br>
+Divider: V<sub>out</sub> = 5 V × R<sub>bottom</sub> ÷ (R<sub>top</sub> + R<sub>bottom</sub>).<br>
+One conversion takes about 104 µs, so analogRead() can run about 9,600 times a second.</p>
+<!--simple-->
+<p>The LDR follows a typical curve: about 10 kΩ at 10 lux, falling as the light gets brighter. Real LDRs vary a lot from part to part. The ADC is ideal here: real ones add about ±2 steps of error.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { lux: 100, top: 'ldr', wave: false, dtS: 100, t: 0, nextS: 0, sc: [], vin: 0, code: 0, ph: 0 };
+const R10 = 10e3;
+const rLdr = lux => Math.max(100, Math.min(1e6, 10e3 * Math.pow(lux / 10, -0.7)));
+function luxNow() { return S.wave ? Math.pow(10, Math.log10(S.lux) + 1.1 * Math.sin(2 * Math.PI * 0.35 * S.t)) : S.lux; }
+function vDiv(lux) { const r = rLdr(lux); return S.top === 'ldr' ? 5 * R10 / (R10 + r) : 5 * r / (R10 + r); }
+const toCode = v => Math.min(1023, Math.max(0, Math.floor(v * 1024 / 5)));
+const hist = []; const samples = [];
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.slider(ctl, { label: 'Light', min: 0, max: 4, step: 0.01, value: 2, format: v => { const l = Math.pow(10, v); return l < 10 ? l.toFixed(1) + ' lux' : Math.round(l) + ' lux'; }, onInput: v => S.lux = Math.pow(10, v) });
+SC.slider(ctl, { label: 'Read every', min: 10, max: 500, step: 10, value: 100, format: v => v + ' ms', onInput: v => S.dtS = v });
+const bW = SC.button(ctl, '👋 Wave a hand: off', () => { S.wave = !S.wave; bW.textContent = '👋 Wave a hand: ' + (S.wave ? 'on' : 'off'); bW.classList.toggle('on', S.wave); });
+Kit.choice(ctl, 'LDR at', [['ldr', 'top'], ['res', 'bottom']], 'ldr', v => S.top = v);
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.66 : 1.9, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, circ: tall ? [0, 0, w, h * 0.52] : [0, 0, w * 0.46, h], plot: tall ? [40, h * 0.6, w - 54, h * 0.32] : [w * 0.53, h * 0.1, w * 0.44, h * 0.72] };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  S.t += dt; const lx = luxNow(); S.vin = vDiv(lx);
+  hist.push([S.t, S.vin]); while (hist.length && hist[0][0] < S.t - 4) hist.shift();
+  if (S.t >= S.nextS) { S.code = toCode(S.vin); samples.push([S.t, S.code]); S.nextS = S.t + S.dtS / 1000; }
+  while (samples.length && samples[0][0] < S.t - 4.5) samples.shift();
+  S.lxNow = lx; S.ph += (5 / (R10 + rLdr(lx))) / 2.5e-4 * 60 * dt;
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [cx, cy, cw, ch] = L.circ, x = cx + cw * 0.22, yT = cy + ch * 0.1, yM = cy + ch * 0.5, yB = cy + ch * 0.9;
+  const v = S.vin, ldrTop = S.top === 'ldr';
+  // light source, shining on the LDR
+  const b = Math.min(1, Math.log10(S.lxNow + 1) / 4), sy = ldrTop ? (yT + yM) / 2 : (yM + yB) / 2, sx = Math.max(18, x - 62);
+  c.save(); const g = c.createRadialGradient(sx, sy, 2, sx, sy, 50); g.addColorStop(0, `rgba(255,220,120,${0.15 + 0.75 * b})`); g.addColorStop(1, 'rgba(255,220,120,0)');
+  c.fillStyle = g; c.fillRect(sx - 50, sy - 50, 100, 100); c.restore();
+  SC.text(c, sx, sy, '☀', { align: 'center', font: `${16 + 14 * b}px system-ui`, color: `rgba(255,220,120,${0.4 + 0.6 * b})` });
+  // divider
+  SC.wire(c, [[x - 40, yT], [x, yT]], col(5), 4); SC.text(c, x - 44, yT, '5 V', { align: 'right', color: col(5), font: '11px system-ui' });
+  const rL = rLdr(S.lxNow), fmtR = r => r >= 1e6 ? (r / 1e6).toFixed(2) + ' MΩ' : r >= 1e3 ? (r / 1e3).toFixed(r < 1e4 ? 2 : 1) + ' kΩ' : Math.round(r) + ' Ω';
+  const lab = (y1, y2, isLdr) => SC.text(c, x + 14, (y1 + y2) / 2, isLdr ? (tall ? 'LDR ' : 'LDR  ') + fmtR(rL) : '10 kΩ', { font: '11px system-ui', color: isLdr ? T.warn : T.ink });
+  SC.resistor(c, x, yT, x, yM - 8, col(5), col(v), ''); lab(yT, yM, ldrTop);
+  SC.resistor(c, x, yM + 8, x, yB, col(v), col(0), ''); lab(yM, yB, !ldrTop);
+  // LDR marks (two arrows)
+  const ly = ldrTop ? (yT + yM) / 2 : (yM + yB) / 2;
+  c.save(); c.strokeStyle = T.warn; c.lineWidth = 1.5; [-8, 8].forEach(d => { c.beginPath(); c.moveTo(x - 30, ly - 14 + d); c.lineTo(x - 14, ly - 4 + d); c.stroke(); }); c.restore();
+  SC.wire(c, [[x, yM - 8], [x, yM + 8]], col(v), 4);
+  SC.wire(c, [[x, yB], [x - 40, yB]], col(0), 4); SC.text(c, x - 44, yB, 'GND', { align: 'right', color: T.dim, font: '11px system-ui' });
+  const I = 5 / (R10 + rL);
+  SC.carriers(c, new SC.Path([[x, yT], [x, yB]]), S.ph, 18, 'conventional', Math.min(1, 0.2 + I / 1e-3));
+  // A1 into the ADC
+  const bx = [cx + cw * 0.56, yM - ch * 0.24, cw * 0.4, ch * 0.48], ax = (x + bx[0]) / 2 + 6;
+  SC.wire(c, [[x, yM], [bx[0], yM]], col(v), 3); c.fillStyle = T.ink; c.beginPath(); c.arc(x, yM, 4, 0, 7); c.fill();
+  SC.text(c, ax, yM - 12, 'A1', { align: 'center', font: 'bold 12px system-ui' });
+  SC.text(c, ax, yM + 14, v.toFixed(3) + ' V', { align: 'center', color: col(v), font: 'bold ' + Kit.mono(11) });
+  Kit.box(c, bx[0], bx[1], bx[2], bx[3], tall ? 'ADC' : '10-bit ADC');
+  SC.text(c, bx[0] + bx[2] / 2, bx[1] + bx[3] * 0.48, String(S.code), { align: 'center', color: T.warn, font: 'bold ' + Kit.mono(tall ? 22 : 28) });
+  SC.text(c, bx[0] + bx[2] / 2, bx[1] + bx[3] * 0.72, S.code.toString(2).padStart(10, '0'), { align: 'center', color: T.accent, font: Kit.mono(tall ? 10 : 12) });
+  SC.text(c, bx[0] + bx[2] / 2, bx[1] + bx[3] * 0.9, '= ' + (S.code * 5 / 1024).toFixed(3) + ' V', { align: 'center', color: T.dim, font: Kit.mono(10.5) });
+  // ADC bar 0..1023
+  const gy = bx[1] + bx[3] + 22; c.fillStyle = T.panel; c.fillRect(bx[0], gy, bx[2], 8); c.fillStyle = T.warn; c.fillRect(bx[0], gy, bx[2] * S.code / 1023, 8);
+  SC.text(c, bx[0], gy + 18, '0', { color: T.dim, font: '10px system-ui' }); SC.text(c, bx[0] + bx[2], gy + 18, '1023', { align: 'right', color: T.dim, font: '10px system-ui' });
+  // plot: Vin over the last 4 s, with analogRead samples
+  const [px, py, pw, ph] = L.plot, t0 = S.t - 4, X = t => px + (t - t0) / 4 * pw, Y = vv => py + ph - vv / 5 * ph;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  c.strokeStyle = T.grid; c.lineWidth = 1; for (let k = 1; k < 5; k++) { c.beginPath(); c.moveTo(px, Y(k)); c.lineTo(px + pw, Y(k)); c.stroke(); SC.text(c, px - 6, Y(k), k + ' V', { align: 'right', color: T.dim, font: '10px system-ui' }); }
+  c.save(); c.beginPath(); c.rect(px, py, pw, ph); c.clip();
+  c.strokeStyle = 'rgba(76,201,240,.55)'; c.lineWidth = 2; c.beginPath(); hist.forEach(([t, vv], i) => i ? c.lineTo(X(t), Y(vv)) : c.moveTo(X(t), Y(vv))); c.stroke();
+  c.strokeStyle = T.warn; c.lineWidth = 2; c.beginPath(); samples.forEach(([t, k], i) => { const vv = k * 5 / 1024; if (i) c.lineTo(X(t), Y(samples[i - 1][1] * 5 / 1024)); i ? c.lineTo(X(t), Y(vv)) : c.moveTo(X(t), Y(vv)); }); c.lineTo(X(S.t), Y(S.code * 5 / 1024)); c.stroke();
+  c.fillStyle = T.warn; samples.forEach(([t, k]) => { c.beginPath(); c.arc(X(t), Y(k * 5 / 1024), 3, 0, 7); c.fill(); });
+  c.restore();
+  SC.text(c, px, py - 10, tall ? 'A1 voltage (blue) and readings (dots)' : 'Voltage on A1 (blue) and what analogRead() saw (yellow dots)', { color: T.dim, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const rL = rLdr(S.lxNow), v = S.vin, code = S.code, back = code * 5 / 1024;
+  Kit.readouts([['Light', S.lxNow < 10 ? S.lxNow.toFixed(1) + ' lux' : Math.round(S.lxNow) + ' lux'], ['LDR', SC.fmt(rL, 'Ω')], ['A1', v.toFixed(3) + ' V'],
+    ['Reading', code], ['Back to V', back.toFixed(3) + ' V'], ['Step', '4.88 mV']]);
+  const top = S.top === 'ldr';
+  let t = `<b>${S.lxNow < 20 ? 'Dark' : S.lxNow > 1000 ? 'Bright light' : 'Room light'}:</b> the LDR is ${SC.fmt(rL, 'Ω')}. With the LDR at the ${top ? 'top' : 'bottom'}, A1 = 5 V × ${top ? '10 kΩ' : 'R<sub>LDR</sub>'} ÷ (10 kΩ + ${SC.fmt(rL, 'Ω')}) = <b>${v.toFixed(3)} V</b>. ` +
+    `The ADC gives ${v.toFixed(3)} × 1024 ÷ 5 = <b>${code}</b>, which converts back to ${back.toFixed(3)} V. ${top ? 'More light → lower LDR resistance → higher voltage.' : 'With the LDR at the bottom it works the other way: more light → lower voltage.'}`;
+  if (S.wave && S.dtS >= 300) t += ` <b>Reading every ${S.dtS} ms is too slow</b> for the waving hand: the dots miss the peaks between samples.`;
+  else if (S.wave) t += ' The yellow line holds each reading until the next analogRead(), so it follows the waving hand in steps.';
+  Kit.explain(t);
+  const rows = [[1, 'dark room'], [50, 'dim room'], [300, 'classroom'], [3000, 'bright window']].map(([lx, n]) => { const vv = vDiv(lx); return [n, lx + ' lux', SC.fmt(rLdr(lx), 'Ω'), vv.toFixed(2) + ' V', toCode(vv)]; });
+  const cur = [1, 50, 300, 3000].reduce((bi, lx, i, a) => Math.abs(Math.log10(lx) - Math.log10(S.lxNow)) < Math.abs(Math.log10(a[bi]) - Math.log10(S.lxNow)) ? i : bi, 0);
+  Kit.table($('tbl'), ['Light', 'lux', 'LDR', 'A1', 'Reading'], rows, cur);
+}

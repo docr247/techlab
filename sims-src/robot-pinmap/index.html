@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Maze Robot: Pin Map and Power | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Tap any Uno pin to see what the MicroMaze robot connects to it and why that pin was chosen. Then follow the power from the batteries to the motors and the logic, and try the mistake that destroys boards.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#l15">← MTE 3123 course page</a>
+  <h1>The Maze Robot: Pin Map and Power</h1>
+  <p class="sub">Tap any Uno pin to see what the MicroMaze robot connects to it and why that pin was chosen. Then follow the power from the batteries to the motors and the logic, and try the mistake that destroys boards.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="An Arduino Uno with every header pin coloured by what it connects to in the maze robot, and a power chain from two 4xAA packs through the motor shield to the motors and the 5 volt logic"></canvas>
+      <div class="legend"><span>0 V</span><span class="bar" id="vbar"></span><span>12 V</span><span style="margin-left:auto">Tap a pin</span></div>
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<p class="info" id="info"></p>
+<table class="tbl" id="tbl"></table>
+
+    </section>
+  </div>
+  <aside>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Name each part in the maze-robot kit and the pin it uses in the class pin map.</li>
+<li>Explain why each job sits on its pin: PWM, timer, ADC or I²C.</li>
+<li>Plan the power: battery to the shield's EXT_PWR, jumper to VIN, 5 V for logic only.</li>
+<li>Join every ground, and spot the wiring mistakes that destroy boards.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>2 × 4 AA in series: 8 × 1.5 V = 12 V (about 9.6 V with rechargeable NiMH cells).<br>
+The Uno's regulator turns VIN into a steady 5 V for the sensors and LCD.<br>
+Never put more than 5 V on the 5V pin: it bypasses the regulator.<br>
+D3 is the only spare pin.</p>
+</details>
+      
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 12;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const G = { mot: ['Motor shield', '#a77ce8'], son: ['Ultrasonic', '#4cc9f0'], ir: ['IR sensors', '#ffb703'], lcd: ['LCD (I²C)', '#80ed99'], ui: ['Button / LED', '#ff8fa3'], ser: ['USB serial', '#8a96ad'], spare: ['Spare', '#4a5570'], pwr: ['Power', '#ff5d73'] };
+const PINS = {
+  D0: ['ser', 'RX from USB', 'Kept free: the USB-serial chip uses it for uploads and the Serial Monitor.'],
+  D1: ['ser', 'TX to USB', 'Kept free for uploads and Serial.print().'],
+  D2: ['ui', 'Status LED', 'A plain digital output (PD2) to show the robot\'s state.'],
+  D3: ['spare', 'Spare', 'The only spare pin. It has Timer 2 PWM (OC2B), so it is used for the Timer 2 test.'],
+  D4: ['mot', '74HC595 clock', 'The shield sets motor directions with a 74HC595 shift register. D4 clocks bits into it.'],
+  D5: ['mot', 'M4 speed (PWM)', 'Timer 0 PWM output OC0B. The shield\'s L293D uses it as the enable for motor M4.'],
+  D6: ['mot', 'M3 speed (PWM)', 'Timer 0 PWM output OC0A: the enable for motor M3. Both motors share Timer 0, so their PWM frequency matches.'],
+  D7: ['mot', '74HC595 enable', 'Must be LOW to switch the shift register\'s outputs on (active-low).'],
+  D8: ['mot', '74HC595 data', 'The direction bits are shifted out on D8, one per clock on D4.'],
+  D9: ['son', 'Ultrasonic trigger', 'A 10 µs HIGH pulse here starts a ping.'],
+  D10: ['son', 'Ultrasonic echo', 'Timer 1 measures how long the echo pin stays HIGH (Lesson 29).'],
+  D11: ['ir', 'Near right IR (~5 cm)', 'A digital input, PB3. LOW when the wall is closer than about 5 cm.'],
+  D12: ['mot', '74HC595 latch', 'A pulse here copies the shifted bits to the L293D direction inputs.'],
+  D13: ['ui', 'Start button', 'PB5, read with INPUT_PULLUP: pressed = LOW. The robot waits for it before a run.'],
+  A0: ['ir', 'Far left IR (~10 cm)', 'Used as a digital input: is there a wall on the left, or an opening?'],
+  A1: ['ir', 'Far right IR (~10 cm)', 'Digital input: wall or opening on the right.'],
+  A2: ['ir', 'Floor IR', 'Looks down at the floor: the black finish square reads differently from the white floor.'],
+  A3: ['ir', 'Near left IR (~5 cm)', 'Digital input PC3: LOW when the left wall is too close.'],
+  A4: ['lcd', 'LCD SDA', 'A4 is the hardware I²C data line (SDA). The LCD backpack needs just these two wires.'],
+  A5: ['lcd', 'LCD SCL', 'A5 is the hardware I²C clock line (SCL).'],
+  VIN: ['pwr', 'VIN', 'Fed from EXT_PWR through the shield\'s PWR jumper. Goes into the Uno\'s 5 V regulator.'],
+  '5V': ['pwr', '5V', 'The regulated 5 V for sensors and the LCD. Never connect the battery here.'],
+  GND: ['pwr', 'GND', 'Every ground must be joined: battery, shield, Uno and sensors.'],
+  '3V3': ['pwr', '3.3V', 'Not used by the robot.']
+};
+const TOP = ['D13', 'D12', 'D11', 'D10', 'D9', 'D8', null, 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0'];
+const BOT = ['3V3', '5V', 'GND', 'VIN', null, 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'];
+const S = { sel: 'D10', grp: null, sw: true, jumper: true, mistake: false, ph: 0, last: 'pin' };
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const bSw = SC.button(ctl, 'Power switch: ON', () => { S.sw = !S.sw; S.last = 'sw'; sync(); });
+const bJ = SC.button(ctl, 'PWR jumper: fitted', () => { S.jumper = !S.jumper; S.last = 'jumper'; sync(); });
+const bM = SC.button(ctl, '⚠ Try the mistake', () => { S.mistake = !S.mistake; S.last = 'mistake'; sync(); });
+Kit.choice(ctl, 'Show', [['all', 'all'], ['mot', 'motors'], ['son', 'sonar'], ['ir', 'IR'], ['lcd', 'LCD']], 'all', v => { S.grp = v === 'all' ? null : v; S.last = 'grp'; });
+function sync() { bSw.textContent = 'Power switch: ' + (S.sw ? 'ON' : 'OFF'); bJ.textContent = 'PWR jumper: ' + (S.jumper ? 'fitted' : 'removed'); bM.textContent = S.mistake ? '✓ Undo the mistake' : '⚠ Try the mistake'; bM.classList.toggle('on', S.mistake); }
+$('cv').addEventListener('click', e => {
+  const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const hit = Object.entries(L.pin || {}).find(([k, p]) => Math.abs(x - p[0]) < L.ps * 0.6 && Math.abs(y - p[1]) < L.ps * 0.9);
+  if (hit) { S.sel = hit[0]; S.last = 'pin'; }
+});
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.62 : 1.55, (w, h) => {
+  const tall = w < 600, bw = w * (tall ? 0.96 : 0.62), bh = h * (tall ? 0.36 : 0.5);
+  L = { w, h, tall, board: [w * 0.02, h * 0.05, bw, bh], pin: {} };
+  const [bx, by] = L.board, step = (bw - 20) / TOP.length; L.ps = Math.min(22, step * 0.8);
+  TOP.forEach((k, i) => { if (k) L.pin[k] = [bx + 10 + step * (i + 0.5), by + 26]; });
+  const st2 = (bw - 20) / BOT.length; BOT.forEach((k, i) => { if (k) L.pin[k] = [bx + 10 + st2 * (i + 0.5), by + bh - 26]; });
+  L.pw = tall ? [w * 0.02, h * 0.47, w * 0.96, h * 0.5] : [w * 0.02, h * 0.6, w * 0.96, h * 0.38];
+  L.side = tall ? null : [w * 0.67, h * 0.05, w * 0.31, h * 0.5];
+});
+
+/* ---------- 4. step ---------- */
+function rails() { // voltages around the power chain
+  const vb = 12, on = S.sw;
+  const ext = on && !S.mistake ? vb : 0, vin = ext && S.jumper ? vb : 0, v5 = S.mistake ? (on ? vb : 0) : (vin ? 5 : 0);
+  return { vb, ext, vin, v5, motors: ext > 0, logic: v5 > 0, fried: S.mistake && on };
+}
+SC.loop(dt => { S.ph += 90 * dt; draw(); explain(); });
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [bx, by, bw, bh] = L.board, R = rails();
+  // board
+  c.save(); c.fillStyle = '#123a5a'; c.strokeStyle = '#2c6a95'; c.lineWidth = 2; c.beginPath(); c.roundRect(bx, by, bw, bh, 10); c.fill(); c.stroke(); c.restore();
+  SC.text(c, bx + bw / 2, by + bh / 2 - 8, 'Arduino Uno + L293D motor shield', { align: 'center', color: '#9fc3e0', font: tall ? 'bold 11px system-ui' : 'bold 14px system-ui' });
+  SC.text(c, bx + bw / 2, by + bh / 2 + 12, 'pin map v3', { align: 'center', color: '#6f98bb', font: '11px system-ui' });
+  // pins
+  Object.entries(L.pin).forEach(([k, [x, y]]) => {
+    const [g] = PINS[k], gc = G[g][1], dim = S.grp && S.grp !== g, sel = S.sel === k, s = L.ps;
+    c.save(); c.globalAlpha = dim ? 0.25 : 1; c.fillStyle = g === 'pwr' && R.fried && k === '5V' ? (Math.sin(S.ph / 6) > 0 ? T.bad : '#400') : gc;
+    c.strokeStyle = sel ? '#fff' : '#0b1a28'; c.lineWidth = sel ? 3 : 1;
+    c.fillRect(x - s / 2, y - s / 2, s, s); c.strokeRect(x - s / 2, y - s / 2, s, s); c.restore();
+    const top = y < by + bh / 2;
+    SC.text(c, x, top ? y + s / 2 + 10 : y - s / 2 - 10, k, { align: 'center', color: dim ? '#466' : '#d8e6f2', font: (tall ? '8.5' : '10.5') + 'px ui-monospace, monospace' });
+  });
+  // side panel: selected pin details (desktop)
+  const p = PINS[S.sel];
+  if (L.side) {
+    const [sx, sy, sw, sh] = L.side;
+    Kit.box(c, sx, sy, sw, sh, S.sel + ' · ' + p[1], { stroke: G[p[0]][1] });
+    SC.text(c, sx + 8, sy + 32, G[p[0]][0], { color: G[p[0]][1], font: '12px system-ui' });
+    wrap(c, p[2], sx + 8, sy + 54, sw - 16, 17);
+    // legend of groups
+    Object.entries(G).forEach(([k, [n, cc]], i) => { const lx = sx + 8 + (i % 2) * (sw / 2), ly = sy + sh - 62 + Math.floor(i / 2) * 15;
+      c.fillStyle = cc; c.fillRect(lx, ly - 5, 10, 10); SC.text(c, lx + 15, ly, n, { color: T.dim, font: '10.5px system-ui' }); });
+  }
+  // power chain
+  const [px, py, pw, ph] = L.pw;
+  SC.text(c, px, py + 4, 'Power', { font: 'bold 12px system-ui', color: T.dim });
+  const boxes = tall ?
+    { bat: [0, .12, .3, .2], sw: [.36, .12, .26, .2], ext: [.68, .12, .32, .2], mot: [.68, .44, .32, .2], jmp: [.36, .44, .26, .2], vin: [.0, .44, .3, .2], reg: [.0, .76, .3, .2], logic: [.36, .76, .64, .2] } :
+    { bat: [0, .15, .14, .32], sw: [.17, .15, .1, .32], ext: [.3, .15, .14, .32], mot: [.48, .15, .14, .32], jmp: [.3, .62, .14, .3], vin: [.48, .62, .12, .3], reg: [.63, .62, .14, .3], logic: [.8, .62, .2, .3] };
+  const B = k => { const [a, b2, cc, d] = boxes[k]; return [px + a * pw, py + b2 * ph, cc * pw, d * ph]; };
+  const mid = r => [r[0] + r[2] / 2, r[1] + r[3] / 2];
+  const link = (a, b2, v, active) => { const A = B(a), Bb = B(b2), pa = mid(A), pb = mid(Bb), left = pb[0] < pa[0];
+    let pts = Math.abs(pa[1] - pb[1]) < 4 ? (left ? [[A[0], pa[1]], [Bb[0] + Bb[2], pb[1]]] : [[A[0] + A[2], pa[1]], [Bb[0], pb[1]]]) : (Math.abs(pa[0] - pb[0]) < 4 ? [[pa[0], A[1] + A[3]], [pb[0], Bb[1]]] : [[pa[0], A[1] + A[3]], [pa[0], pb[1]], [left ? Bb[0] + Bb[2] : Bb[0], pb[1]]]);
+    if (tall && a === 'ext' && b2 === 'jmp') { const gy = (A[1] + A[3] + Bb[1]) / 2; pts = [[A[0] + 12, A[1] + A[3]], [A[0] + 12, gy], [pb[0], gy], [pb[0], Bb[1]]]; }
+    SC.wire(c, pts, v > 0 ? col(v) : T.wire, 4); if (active) SC.carriers(c, new SC.Path(pts), S.ph, 16, 'conventional', 0.8); };
+  if (!S.mistake) {
+    link('bat', 'sw', R.vb, S.sw); link('sw', 'ext', R.ext, R.ext > 0); link('ext', 'mot', R.ext, R.ext > 0);
+    link('ext', 'jmp', R.ext, R.vin > 0); link('jmp', 'vin', R.vin, R.vin > 0); link('vin', 'reg', R.vin, R.vin > 0); link('reg', 'logic', R.v5, R.v5 > 0);
+  } else { link('bat', 'sw', R.vb, S.sw); link('sw', 'ext', 0, false); }
+  const lab = { bat: ['2 × 4 AA', R.vb + ' V'], sw: ['Switch', S.sw ? 'ON' : 'OFF'], ext: ['Shield', 'EXT_PWR'], mot: ['L293D', R.motors ? 'motors ✓' : 'motors off'],
+    jmp: ['PWR jumper', S.jumper ? 'fitted' : 'removed'], vin: ['Uno VIN', R.vin + ' V'], reg: ['Regulator', R.vin ? '→ 5 V' : 'off'], logic: [S.mistake ? '5V pin ← 12 V!' : '5V: logic', R.fried ? 'sensors burn!' : R.logic ? 'sensors, LCD ✓' : 'off'] };
+  Object.keys(boxes).forEach(k => { const r = B(k), hot = k === 'logic' && R.fried;
+    Kit.box(c, r[0], r[1], r[2], r[3], lab[k][0], { stroke: hot ? T.bad : T.grid, glow: hot, font: (tall ? 'bold 10px' : 'bold 11px') + ' system-ui' });
+    SC.text(c, r[0] + 7, r[1] + r[3] - 10, lab[k][1], { color: hot ? T.bad : T.dim, font: (tall ? '9.5px' : '11px') + ' system-ui' }); });
+  if (S.mistake) { // a wire clipped straight from the battery to the 5V pin, drawn over everything
+    const A = B('sw'), Lg = B('logic'), x1 = A[0] + A[2] * 0.75, x2 = Lg[0] + Lg[2] * 0.8;
+    const pts = [[x1, A[1] + A[3]], [x1, Lg[1] - 8], [x2, Lg[1] - 8], [x2, Lg[1] + 4]];
+    c.save(); c.setLineDash([8, 5]); SC.wire(c, pts, col(12), 4); c.restore();
+    if (S.sw) SC.carriers(c, new SC.Path(pts), S.ph, 14, 'conventional', 1);
+  }
+}
+function wrap(c, txt, x, y, mw, lh) {
+  c.save(); c.font = '12.5px system-ui'; let line = '', yy = y;
+  txt.split(' ').forEach(wd => { const t = line ? line + ' ' + wd : wd; if (c.measureText(t).width > mw) { SC.text(c, x, yy, line, { font: '12.5px system-ui' }); line = wd; yy += lh; } else line = t; });
+  SC.text(c, x, yy, line, { font: '12.5px system-ui' }); c.restore();
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const R = rails(), p = PINS[S.sel];
+  Kit.readouts([['Battery', R.vb + ' V'], ['EXT_PWR', R.ext + ' V'], ['VIN', R.vin + ' V'], ['5 V rail', R.v5 + ' V'], ['Motors', R.motors ? 'powered' : 'off'], ['Logic', R.fried ? 'DAMAGED' : R.logic ? 'powered' : 'off']]);
+  $('info').innerHTML = `<b>${S.sel}: ${p[1]}</b> (${G[p[0]][0]}). ${p[2]}`;
+  let t;
+  if (S.mistake) t = S.sw ? '<b>The mistake: the 12 V pack is clipped straight onto the Uno\'s 5V pin.</b> That pin bypasses the regulator, so 12 V hits every 5 V part: the ATmega328P, the sensors and the LCD. They are rated for about 5.5 V at most, so they are destroyed in seconds. The battery belongs on the shield\'s EXT_PWR.' : 'With the switch off nothing is damaged yet, but the battery is still on the 5V pin. Undo the mistake before switching on.';
+  else if (!S.sw) t = 'The power switch is <b>OFF</b>: nothing on the robot has power. (Over USB, the Uno itself still runs, but the motors never do.)';
+  else if (!S.jumper) t = '<b>PWR jumper removed:</b> EXT_PWR still drives the motors, but nothing feeds VIN. Unless USB is plugged in, the Uno, sensors and LCD have no power and the robot can\'t think. Fit the jumper for a battery-only run.';
+  else if (S.last === 'grp' && S.grp) t = `Showing the pins for the <b>${G[S.grp][0]}</b>. ${S.grp === 'mot' ? 'Six pins: two PWM speeds (D5, D6, Timer 0) and four for the 74HC595 that sets directions.' : S.grp === 'son' ? 'Trigger on D9, echo on D10, which Timer 1 can time.' : S.grp === 'ir' ? 'Five FC-51 modules: far left/right on A0/A1, near left/right on A3/D11, and the floor sensor on A2.' : 'A4 and A5 are the Uno\'s hardware I²C pins, so the LCD needs just 2 signal wires.'}`;
+  else t = `<b>Correct power plan:</b> 12 V goes to the shield's EXT_PWR, which drives the motors through the L293D. With the PWR jumper fitted, the same 12 V feeds VIN, and the Uno's regulator makes a steady <b>5 V</b> for the logic. Selected pin <b>${S.sel}</b>: ${p[1]}.`;
+  Kit.explain(t);
+  const order = ['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'];
+  Kit.table($('tbl'), ['Pin', 'Job', 'Part'], order.map(k => [k, PINS[k][1], G[PINS[k][0]][0]]), order.indexOf(S.sel));
+}
+sync();
+
+</script>
+</body>
+</html>
