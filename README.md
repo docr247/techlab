@@ -38,6 +38,18 @@ To add a new animation, build it into `sims/<slug>/`, then add an entry like the
 python3 tools/build.py sims-src/<slug>/index.html sims/<slug>/index.html
 ```
 
+## Build a new animation
+
+Course animations use a shared page frame, so each one is a single fragment file:
+
+```bash
+python3 tools/course_sim.py <slug>              # sims-src/<slug>/frag.html → sims/<slug>/index.html
+python3 tools/test_sim.py <slug>                # headless check at desktop and phone sizes (needs a local server on :8765)
+python3 tools/register_sim.py <slug> "<title>" l22 l23   # attach it to lessons on the course page
+```
+
+The fragment holds the title, the lesson for the back link, the learning objectives, the key numbers and the script. See any folder in `sims-src/` for an example.
+
 ## Update a lesson
 
 Replace the PDF in `materials/<lesson-id>/` with a file of the same name, or edit the lesson's `files`, `videos` or `outcome` in `data/course.js`.
