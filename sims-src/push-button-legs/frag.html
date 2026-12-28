@@ -1,0 +1,139 @@
+<!--meta {"title":"The 4-Leg Push Button","sub":"See which legs of a push button are joined, wire it as active-high or active-low, and put the meter on any leg to predict its voltage, released and pressed.","lesson":"l6","aria":"Top view of a 4-leg push button between a supply rail and ground, with a 10 kilohm resistor, a multimeter probe on one leg and a wire to an Arduino input","vmax":9}-->
+<!--below-->
+<p class="info" id="info"></p>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Name the four legs of the push button and say which pairs are always joined.</li>
+<li>Wire an active-high button with a pull-down, and an active-low button with a pull-up.</li>
+<li>Predict the voltage on all four legs, released and pressed.</li>
+<li>Place the meter on the leg that shows the press, and explain why the other legs don't.</li>
+<!--notes-->
+<p>Legs 1A–1B are always joined, and so are 2A–2B. Pressing joins the two pairs.<br>
+Pressed current: V ÷ 10 kΩ, so 0.9 mA from 9 V or 0.5 mA from the Uno's 5 V.<br>
+Move from the 9 V battery to the Uno's 5 V before you connect a pin: 9 V on an input pin damages it.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { mode: 'high', pressed: false, probe: '2A', supply: 9, inside: true, ph: 0, last: 'start' };
+const LEGS = ['1A', '1B', '2A', '2B'];
+function volts() { // node voltages of the two leg pairs
+  const V = S.supply; let p1, p2, I = 0;
+  if (S.mode === 'high') { p1 = V; p2 = S.pressed ? V : 0; if (S.pressed) I = V / 10e3; }
+  else { p1 = S.pressed ? 0 : V; p2 = 0; if (S.pressed) I = V / 10e3; }
+  return { '1A': p1, '1B': p1, '2A': p2, '2B': p2, I };
+}
+const sigLeg = () => S.mode === 'high' ? '2A' : '1B';
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const bP = SC.button(ctl, 'Press the button', () => { S.pressed = !S.pressed; S.last = 'press'; sync(); });
+Kit.choice(ctl, 'Wiring', [['high', 'Active-high'], ['low', 'Active-low']], S.mode, v => { S.mode = v; S.probe = sigLeg(); S.last = 'mode'; });
+Kit.choice(ctl, 'Supply', [[9, '9 V battery'], [5, 'Uno 5 V']], 9, v => { S.supply = v; S.last = 'supply'; });
+const bIn = SC.button(ctl, 'Inside: shown', () => { S.inside = !S.inside; bIn.textContent = 'Inside: ' + (S.inside ? 'shown' : 'hidden'); });
+function sync() { bP.textContent = S.pressed ? 'Release the button' : 'Press the button'; bP.classList.toggle('on', S.pressed); }
+$('cv').addEventListener('click', e => {
+  const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const hit = LEGS.find(k => Math.hypot(x - L.leg[k][0], y - L.leg[k][1]) < 20);
+  if (hit) { S.probe = hit; S.last = 'probe'; }
+  else if (Math.hypot(x - L.cx, y - L.cy) < L.s * 0.5) { S.pressed = !S.pressed; S.last = 'press'; sync(); }
+});
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.75 : 1.7, (w, h) => {
+  const tall = w < 600, s = Math.min(w * (tall ? 0.3 : 0.2), h * 0.36);
+  L = { w, h, tall, s, cx: w * 0.42, cy: h * (tall ? 0.43 : 0.5), rail: h * (tall ? 0.07 : 0.1), gnd: h * (tall ? 0.8 : 0.9) };
+  const dx = s * 0.62, dy = s * 0.36;
+  L.leg = { '1A': [L.cx - dx, L.cy - dy], '1B': [L.cx + dx, L.cy - dy], '2A': [L.cx - dx, L.cy + dy], '2B': [L.cx + dx, L.cy + dy] };
+  L.meter = tall ? [w * 0.03, h * 0.85, w * 0.42, h * 0.13] : [w * 0.03, h * 0.18, w * 0.16, h * 0.22];
+  L.uno = tall ? [w * 0.7, h * 0.36, w * 0.28, h * 0.2] : [w * 0.78, h * 0.42, w * 0.19, h * 0.2];
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => { const v = volts(); S.ph += (v.I > 0 ? 110 : 0) * dt; draw(v); explain(v); });
+
+/* ---------- 5. draw ---------- */
+function draw(v) {
+  const c = view.ctx, { w, h, tall, s, cx, cy } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const V = S.supply, cl = x => col(x), lg = L.leg;
+  // rails
+  SC.wire(c, [[w * 0.02, L.rail], [w * 0.98, L.rail]], cl(V), 5); SC.text(c, w * 0.02, L.rail - 12, `+ rail (${V} V)`, { color: cl(V), font: '11px system-ui' });
+  SC.wire(c, [[w * 0.02, L.gnd], [w * 0.98, L.gnd]], cl(0), 5); SC.text(c, w * 0.02, L.gnd + 13, '− rail (GND)', { color: T.dim, font: '11px system-ui' });
+  const resV = (x, y1, y2, va, vb) => { SC.resistor(c, x, y1, x, y2, cl(va), cl(vb), ''); SC.text(c, x + 13, (y1 + y2) / 2, '10 kΩ', { font: '11px system-ui' }); };
+  let path = null;
+  if (S.mode === 'high') {
+    SC.wire(c, [[lg['1B'][0], L.rail], [lg['1B'][0], lg['1B'][1]]], cl(V), 4);
+    const xr = lg['2A'][0] - s * 0.45;
+    SC.wire(c, [[lg['2A'][0], lg['2A'][1]], [xr, lg['2A'][1]], [xr, cy + s * 0.55]], cl(v['2A']), 4);
+    resV(xr, cy + s * 0.55, L.gnd - 14, v['2A'], 0); SC.wire(c, [[xr, L.gnd - 14], [xr, L.gnd]], cl(0), 4);
+    path = new SC.Path([[lg['1B'][0], L.rail], lg['1B'], [cx, lg['1B'][1]], [cx, lg['2A'][1]], lg['2A'], [xr, lg['2A'][1]], [xr, L.gnd]]);
+  } else {
+    resV(lg['1B'][0], L.rail, lg['1B'][1] - 16, V, v['1B']); SC.wire(c, [[lg['1B'][0], lg['1B'][1] - 16], lg['1B']], cl(v['1B']), 4);
+    SC.wire(c, [lg['2A'], [lg['2A'][0], L.gnd]], cl(0), 4);
+    path = new SC.Path([[lg['1B'][0], L.rail], lg['1B'], [cx, lg['1B'][1]], [cx, lg['2A'][1]], lg['2A'], [lg['2A'][0], L.gnd]]);
+  }
+  // signal wire to the Uno (only safe at 5 V)
+  const sl = sigLeg(), u = L.uno, uy = u[1] + u[3] / 2, sv = v[sl];
+  if (S.supply === 5) {
+    const ty = sl === '2A' ? lg[sl][1] + s * 0.32 : lg[sl][1];
+    SC.wire(c, [lg[sl], [lg[sl][0], ty], [u[0] - 14, ty], [u[0] - 14, uy], [u[0], uy]], cl(sv), 3);
+    Kit.box(c, u[0], u[1], u[2], u[3], tall ? 'Uno D2' : 'Uno pin D2');
+    SC.text(c, u[0] + 8, u[1] + u[3] - 14, 'reads ' + (sv > 3 ? 1 : 0), { color: sv > 3 ? col(5) : T.accent, font: 'bold ' + Kit.mono(12) });
+  } else {
+    Kit.box(c, u[0], u[1], u[2], u[3], tall ? 'Uno D2' : 'Uno pin D2', { stroke: T.grid, color: T.dim });
+    SC.text(c, u[0] + 8, u[1] + u[3] - 14, tall ? 'not at 9 V!' : 'not wired at 9 V', { color: T.dim, font: '11px system-ui' });
+  }
+  // button body and legs
+  c.save(); c.fillStyle = '#2b3243'; c.strokeStyle = '#5c667f'; c.lineWidth = 2;
+  c.beginPath(); c.roundRect(cx - s / 2, cy - s / 2, s, s, 6); c.fill(); c.stroke();
+  c.fillStyle = S.pressed ? '#5d6a8a' : '#1b2130'; c.beginPath(); c.arc(cx, cy, s * 0.28, 0, 7); c.fill(); c.stroke(); c.restore();
+  SC.text(c, cx, cy, S.pressed ? 'pressed' : 'tap', { align: 'center', color: S.pressed ? T.warn : T.dim, font: '11px system-ui' });
+  if (S.inside) {
+    c.save(); c.globalAlpha = 0.95;
+    SC.wire(c, [lg['1A'], lg['1B']], cl(v['1A']), 3); SC.wire(c, [lg['2A'], lg['2B']], cl(v['2A']), 3);
+    if (S.pressed) SC.wire(c, [[cx, lg['1A'][1]], [cx, lg['2A'][1]]], T.warn, 3);
+    c.restore();
+    if (!tall) SC.text(c, cx, cy - s / 2 - 10, 'always joined', { align: 'center', color: T.dim, font: '10px system-ui' });
+  }
+  LEGS.forEach(k => {
+    const [x, y] = lg[k], sel = S.probe === k;
+    c.save(); c.fillStyle = '#b08d57'; c.strokeStyle = sel ? T.bad : '#7a6440'; c.lineWidth = sel ? 3 : 1.5;
+    c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); c.restore();
+    const left = k.endsWith('A');
+    SC.text(c, x + (left ? -12 : 12), y + (k.startsWith('1') ? -12 : 14), k, { align: left ? 'right' : 'left', font: 'bold 12px system-ui' });
+  });
+  if (v.I > 0) SC.carriers(c, path, S.ph, 18, 'conventional', 0.9);
+  // multimeter with probes
+  const m = L.meter, mv = v[S.probe];
+  Kit.box(c, m[0], m[1], m[2], m[3], 'Multimeter', { fill: '#1d2a22' });
+  SC.text(c, m[0] + m[2] / 2, m[1] + m[3] * 0.62, mv.toFixed(2) + ' V', { align: 'center', color: T.good, font: 'bold ' + Kit.mono(tall ? 15 : 18) });
+  const my = tall ? m[1] : m[1] + m[3], bend = tall ? -60 : 60, pr = lg[S.probe];
+  c.save(); c.strokeStyle = T.bad; c.lineWidth = 2; c.beginPath(); c.moveTo(m[0] + m[2] * 0.7, my);
+  c.bezierCurveTo(m[0] + m[2] * 0.9, my + bend, pr[0] - 40, pr[1] + 30, pr[0], pr[1]); c.stroke();
+  c.strokeStyle = '#d0d4dc'; c.beginPath(); c.moveTo(m[0] + m[2] * 0.3, my);
+  if (tall) c.lineTo(m[0] + m[2] * 0.3, L.gnd); else c.bezierCurveTo(m[0] + m[2] * 0.3, L.gnd - 40, m[0] + 20, L.gnd - 10, m[0] + m[2] * 0.3, L.gnd);
+  c.stroke(); c.restore();
+  SC.text(c, tall ? m[0] + m[2] + 8 : m[0] + 4, tall ? m[1] + m[3] / 2 : m[1] + m[3] + 14, 'red probe: ' + S.probe, { color: T.bad, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain(v) {
+  Kit.readouts([['1A', v['1A'].toFixed(1) + ' V'], ['1B', v['1B'].toFixed(1) + ' V'], ['Current', SC.fmt(v.I, 'A')],
+    ['2A', v['2A'].toFixed(1) + ' V'], ['2B', v['2B'].toFixed(1) + ' V'], ['Meter', v[S.probe].toFixed(2) + ' V']]);
+  const hi = S.mode === 'high', sl = sigLeg(), p = S.probe;
+  let t;
+  if (S.last === 'start') t = 'A 4-leg push button is really <b>two pairs of joined legs</b>: 1A–1B and 2A–2B. Pressing it joins the pairs. Tap a leg to move the red probe there, and tap the button to press it.';
+  else if (S.last === 'supply') t = S.supply === 5 ? 'Now the circuit runs from the Uno\'s <b>5 V</b>, so it is safe to connect the signal leg to pin D2. The Uno reads the same voltage the meter shows.' : 'On the <b>9 V battery</b> you test the wiring with the meter only. Never connect a 9 V signal to an Arduino pin: its inputs are rated for 5 V.';
+  else if (p.startsWith('1') && hi) t = `<b>Leg ${p} is joined to 1B, which is wired to the + rail.</b> It reads ${S.supply} V whether or not the button is pressed, so a meter here can't see the press. Try ${sl}.`;
+  else if (p.startsWith('2') && !hi) t = `<b>Leg ${p} is joined to 2A, which is wired to GND.</b> It always reads 0 V, so it can't show the press. Try ${sl}.`;
+  else if (hi) t = S.pressed ? `<b>Pressed:</b> the button joins 1B to 2A, so ${p} rises to ${S.supply} V. Current flows from the + rail, through the button, down the pull-down to GND: ${S.supply} V ÷ 10 kΩ = ${(S.supply / 10).toFixed(1)} mA.` :
+    `<b>Released:</b> ${p} is only connected to GND through the 10 kΩ pull-down, so it reads 0 V. This is the signal leg of the active-high wiring: 0 until pressed.`;
+  else t = S.pressed ? `<b>Pressed:</b> the button joins 1B to the grounded side, so ${p} and every other leg drop to 0 V. The pull-up now carries ${S.supply} V ÷ 10 kΩ = ${(S.supply / 10).toFixed(1)} mA.` :
+    `<b>Released:</b> no current flows through the pull-up, so it drops no voltage and ${p} sits at ${S.supply} V. This is the signal leg of the active-low wiring: high until pressed.`;
+  Kit.explain(t);
+  $('info').innerHTML = hi ? '<b>Active-high:</b> + rail → 1B · 2A → 10 kΩ pull-down → GND · signal at 2A.' : '<b>Active-low:</b> + rail → 10 kΩ pull-up → 1B · 2A → GND · signal at 1B.';
+  const V = S.supply;
+  const rows = hi ? [['released', V, V, 0, 0], ['pressed', V, V, V, V]] : [['released', V, V, 0, 0], ['pressed', 0, 0, 0, 0]];
+  Kit.table($('tbl'), ['Button', '1A', '1B', '2A', '2B'], rows.map(r => [r[0], ...r.slice(1).map(x => x + ' V')]), S.pressed ? 1 : 0);
+}
+sync();

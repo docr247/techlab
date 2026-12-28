@@ -59,6 +59,55 @@ window.COURSE = {
     "l23"
    ],
    "hidden": true
+  },
+  {
+   "id": "led-resistor",
+   "title": "Choosing an LED resistor",
+   "href": "sims/led-resistor/",
+   "lessons": [
+    "l3",
+    "l4"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "active-high-low",
+   "title": "Active-high vs active-low switches",
+   "href": "sims/active-high-low/",
+   "lessons": [
+    "l5"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "push-button-legs",
+   "title": "The 4-leg push button",
+   "href": "sims/push-button-legs/",
+   "lessons": [
+    "l6",
+    "l7"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "switch-bounce",
+   "title": "Switch bounce and debouncing",
+   "href": "sims/switch-bounce/",
+   "lessons": [
+    "l8",
+    "l10"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "uart-frame",
+   "title": "Serial (UART): one character, bit by bit",
+   "href": "sims/uart-frame/",
+   "lessons": [
+    "l9",
+    "l10"
+   ],
+   "hidden": false
   }
  ],
  "lessons": [
@@ -205,7 +254,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "led-resistor"
+   ]
   },
   {
    "id": "l4",
@@ -257,7 +308,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "led-resistor"
+   ]
   },
   {
    "id": "l5",
@@ -309,7 +362,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "active-high-low"
+   ]
   },
   {
    "id": "l6",
@@ -361,7 +416,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "push-button-legs"
+   ]
   },
   {
    "id": "l7",
@@ -413,7 +470,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "push-button-legs"
+   ]
   },
   {
    "id": "l8",
@@ -465,7 +524,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "switch-bounce"
+   ]
   },
   {
    "id": "l9",
@@ -524,7 +585,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "uart-frame"
+   ]
   },
   {
    "id": "l10",
@@ -576,7 +639,10 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "switch-bounce",
+    "uart-frame"
+   ]
   },
   {
    "id": "l22",

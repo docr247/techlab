@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choosing an LED Resistor | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Pick a resistor and an LED colour, then watch the current, the brightness and the operating point on the LED's I–V curve. See why an Arduino pin needs a resistor.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#l4">← MTE 3123 course page</a>
+  <h1>Choosing an LED Resistor</h1>
+  <p class="sub">Pick a resistor and an LED colour, then watch the current, the brightness and the operating point on the LED's I–V curve. See why an Arduino pin needs a resistor.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="An Arduino pin drives an LED through a resistor to ground, next to a graph of the LED's current against voltage with the resistor's load line"></canvas>
+      <div class="legend"><span>0 V</span><span class="bar" id="vbar"></span><span>5 V</span></div>
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<table class="tbl" id="tbl"></table>
+
+    </section>
+  </div>
+  <aside>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Explain why an LED needs a series resistor when it is driven from a 5 V pin.</li>
+<li>Calculate the resistor with Ohm's law: R = (5 V − V<sub>F</sub>) ÷ I.</li>
+<li>Read the operating point where the resistor's load line crosses the LED curve.</li>
+<li>Keep the pin current under 20 mA, and well under the 40 mA absolute maximum.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>R = (V<sub>pin</sub> − V<sub>F</sub>) ÷ I<br>Red LED, 220 Ω: (5 − 2.0) ÷ 220 ≈ 13.6 mA<br>
+Typical V<sub>F</sub>: red 2.0 V, yellow 2.1 V, green 2.2 V, blue and white about 3.1 V<br>
+Pin limits: 20 mA recommended, 40 mA absolute maximum.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>The pin is modelled as 5 V with about 25 Ω inside it, which is why its voltage sags under heavy load. The LED follows a diode curve tuned to give its V<sub>F</sub> at 20 mA. Real LEDs vary from one to the next.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims · ATmega328P datasheet §29 DC characteristics (40 mA absolute maximum per pin)</footer>
+
+<script>/* sim-core.js (inlined) */
+/* sim-core.js — shared helpers for Ravi's electronics & embedded-systems sims.
+ * Zero dependencies. Paste inside a <script> tag (self-contained pages) or load
+ * from /assets/js/sim-core.js on the GitHub Pages site.
+ * Everything lives on window.SimCore.
+ */
+(function () {
+  const SC = {};
+
+  /* ---------- theme ---------- */
+  SC.theme = {
+    bg: '#0f1420', panel: '#171e2e', grid: '#222b3f', ink: '#e6ebf5', dim: '#8a96ad',
+    wire: '#5b6680', accent: '#4cc9f0', warn: '#ffb703', good: '#80ed99', bad: '#ff5d73',
+    vLow: [214, 80, 55],   // HSL for 0 V  (blue)
+    vHigh: [355, 85, 60],  // HSL for Vmax (red)
+    font: '13px "Inter", system-ui, sans-serif', mono: '13px "JetBrains Mono", ui-monospace, monospace'
+  };
+
+  /* Voltage -> colour (blue = 0 V, red = Vmax). Students learn to "read" voltage by colour. */
+  SC.voltColor = function (v, vmax) {
+    const t = Math.max(0, Math.min(1, vmax ? v / vmax : 0));
+    const a = SC.theme.vLow, b = SC.theme.vHigh;
+    let dh = b[0] - a[0]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const h = (a[0] + dh * t + 360) % 360;
+    return `hsl(${h.toFixed(0)},${(a[1] + (b[1] - a[1]) * t).toFixed(0)}%,${(a[2] + (b[2] - a[2]) * t).toFixed(0)}%)`;
+  };
+
+  /* ---------- canvas ---------- */
+  /* Crisp, responsive canvas. Draw in CSS pixels; width follows its container,
+   * height = width / aspect (clamped). onResize(w,h) is called after each resize. */
+  SC.setupCanvas = function (canvas, aspect, onResize, minH = 220, maxH = 640) {
+    const ctx = canvas.getContext('2d');
+    const state = { ctx, w: 0, h: 0 };
+    function resize() {
+      const w = canvas.parentElement.clientWidth;
+      const a = typeof aspect === 'function' ? aspect(w) : aspect;
+      const h = Math.max(minH, Math.min(maxH, w / a));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      state.w = w; state.h = h;
+      onResize && onResize(w, h);
+    }
+    new ResizeObserver(resize).observe(canvas.parentElement);
+    resize();
+    return state;
+  };
+
+  /* ---------- animation loop ---------- */
+  /* step(dt) gets real seconds since last frame (capped so tab-switching doesn't explode physics). */
+  SC.loop = function (step) {
+    let last = performance.now(), running = true;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (running) step(dt); else step(0);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { pause() { running = false; }, play() { running = true; }, get running() { return running; } };
+  };
+
+  /* ---------- paths & current flow ---------- */
+  /* A polyline through which charge carriers move. pts = [[x,y],...] */
+  SC.Path = class {
+    constructor(pts) { this.set(pts); }
+    set(pts) {
+      this.pts = pts; this.seg = []; this.len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        this.seg.push(l); this.len += l;
+      }
+    }
+    at(s) { // point at arc-length s
+      s = ((s % this.len) + this.len) % this.len;
+      for (let i = 0; i < this.seg.length; i++) {
+        if (s <= this.seg[i]) {
+          const t = this.seg[i] ? s / this.seg[i] : 0, a = this.pts[i], b = this.pts[i + 1];
+          return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        s -= this.seg[i];
+      }
+      return this.pts[this.pts.length - 1];
+    }
+  };
+
+  /* Draw a wire segment coloured by its node voltage. */
+  SC.wire = function (ctx, pts, color, width = 4) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.restore();
+  };
+
+  /* Charge carriers along a Path. phase advances with current; spacing in px.
+   * mode 'electron' draws small blue-white dots, 'conventional' draws yellow arrows-ish dots. */
+  SC.carriers = function (ctx, path, phase, spacing = 22, mode = 'conventional', alpha = 1, skip = null) {
+    if (alpha <= 0.02) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, alpha);
+    ctx.fillStyle = mode === 'electron' ? '#cfe8ff' : SC.theme.warn;
+    const n = Math.max(1, Math.round(path.len / spacing)), sp = path.len / n; // even spacing, seamless wrap
+    for (let i = 0; i < n; i++) {
+      const p = path.at(i * sp + phase);
+      if (skip && skip(p)) continue; // e.g. hide carriers inside a capacitor gap or battery
+      ctx.beginPath(); ctx.arc(p[0], p[1], mode === 'electron' ? 2.6 : 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- components (all take endpoints so they slot into wires) ---------- */
+  function frame2(ctx, x1, y1, x2, y2) { // rotate so component lies along +x from (0,0) to (L,0)
+    const L = Math.hypot(x2 - x1, y2 - y1), a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(a); return L;
+  }
+
+  /* Resistor with a voltage gradient from va to vb (shows the drop across it). */
+  SC.resistor = function (ctx, x1, y1, x2, y2, colA, colB, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), body = Math.min(70, L * 0.6), s = (L - body) / 2;
+    const g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, colA); g.addColorStop(1, colB);
+    ctx.strokeStyle = g; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0);
+    const zig = 6, amp = 9;
+    for (let i = 1; i <= zig; i++) ctx.lineTo(s + body * (i - 0.5) / zig, i % 2 ? -amp : amp);
+    ctx.lineTo(s + body, 0); ctx.lineTo(L, 0); ctx.stroke();
+    if (label) { ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.fillText(label, L / 2, -18); }
+    ctx.restore();
+  };
+
+  /* Capacitor. frac = charge fraction 0..1 (draws +/- charges on plates). */
+  SC.capacitor = function (ctx, x1, y1, x2, y2, colA, colB, frac, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), gap = 10, m = L / 2, pw = 40;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - gap / 2, 0); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(m - gap / 2, -pw / 2); ctx.lineTo(m - gap / 2, pw / 2); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, -pw / 2); ctx.lineTo(m + gap / 2, pw / 2); ctx.stroke();
+    const n = Math.round(Math.abs(frac) * 6);
+    ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const y = -pw / 2 + 4 + i * (pw - 8) / 5;
+      ctx.fillStyle = frac > 0 ? SC.theme.bad : SC.theme.accent; ctx.fillText(frac > 0 ? '+' : '−', m - gap / 2 - 9, y);
+      ctx.fillStyle = frac > 0 ? SC.theme.accent : SC.theme.bad; ctx.fillText(frac > 0 ? '−' : '+', m + gap / 2 + 9, y);
+    }
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 34);
+  };
+
+  /* Battery: (x1,y1) is + terminal end, (x2,y2) is − terminal end. */
+  SC.battery = function (ctx, x1, y1, x2, y2, colP, colN, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colP; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - 6, 0); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.beginPath(); ctx.moveTo(m + 6, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.strokeStyle = colP; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(m - 6, -22); ctx.lineTo(m - 6, 22); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(m + 6, -12); ctx.lineTo(m + 6, 12); ctx.stroke();
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 36);
+  };
+
+  /* LED from anode (x1,y1) to cathode (x2,y2). glow 0..1 */
+  SC.led = function (ctx, x1, y1, x2, y2, colA, colK, glow, hue = 0) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2, s = 13;
+    if (glow > 0.01) {
+      const g = ctx.createRadialGradient(m, 0, 2, m, 0, 46);
+      g.addColorStop(0, `hsla(${hue},100%,65%,${0.9 * glow})`); g.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m, 0, 46, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - s, 0); ctx.stroke();
+    ctx.strokeStyle = colK; ctx.beginPath(); ctx.moveTo(m + s, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.fillStyle = glow > 0.01 ? `hsl(${hue},${40 + 60 * glow}%,${22 + 48 * glow}%)` : '#3a3f4d';
+    ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - s, -s); ctx.lineTo(m + s, 0); ctx.lineTo(m - s, s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + s, -s); ctx.lineTo(m + s, s); ctx.stroke();
+    ctx.restore();
+  };
+
+  /* SPDT/SPST switch blade from pivot to target point. */
+  SC.switchBlade = function (ctx, px, py, tx, ty, color) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = SC.theme.ink; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill(); ctx.restore();
+  };
+  SC.terminal = function (ctx, x, y) {
+    ctx.save(); ctx.fillStyle = SC.theme.bg; ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  };
+  SC.ground = function (ctx, x, y) {
+    ctx.save(); ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    [[14, 0], [9, 5], [4, 10]].forEach(([w, d]) => { ctx.beginPath(); ctx.moveTo(x - w, y + d); ctx.lineTo(x + w, y + d); ctx.stroke(); });
+    ctx.restore();
+  };
+
+  function labelAt(ctx, x1, y1, x2, y2, text, off) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, mx + Math.sin(a) * off, my - Math.cos(a) * off); ctx.restore();
+  }
+  SC.text = function (ctx, x, y, s, opt = {}) {
+    ctx.save(); ctx.fillStyle = opt.color || SC.theme.ink; ctx.font = opt.font || SC.theme.font;
+    ctx.textAlign = opt.align || 'left'; ctx.textBaseline = opt.base || 'middle'; ctx.fillText(s, x, y); ctx.restore();
+  };
+
+  /* ---------- scope / strip chart ---------- */
+  /* traces: [{name, color, unit, max}] ; push(t, [v1, v2...]) ; draw(ctx, x, y, w, h, tWindow) */
+  SC.Scope = class {
+    constructor(traces, cap = 2000) { this.traces = traces; this.cap = cap; this.data = []; this.markers = []; }
+    clear() { this.data = []; this.markers = []; }
+    push(t, vals) { this.data.push([t, ...vals]); if (this.data.length > this.cap) this.data.shift(); }
+    mark(t, label) { this.markers.push([t, label]); }
+    draw(ctx, x, y, w, h, tWin) {
+      const T = SC.theme;
+      ctx.save(); ctx.fillStyle = T.panel; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1;
+      for (let i = 1; i < 10; i++) { ctx.beginPath(); ctx.moveTo(x + w * i / 10, y); ctx.lineTo(x + w * i / 10, y + h); ctx.stroke(); }
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
+      if (!this.data.length) { ctx.restore(); return; }
+      const tEnd = Math.max(tWin, this.data[this.data.length - 1][0]), t0 = tEnd - tWin;
+      const X = t => x + (t - t0) / tWin * w;
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      this.markers.forEach(([t, l]) => {
+        if (t < t0) return; ctx.strokeStyle = T.dim; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(X(t), y); ctx.lineTo(X(t), y + h); ctx.stroke(); ctx.setLineDash([]);
+        SC.text(ctx, X(t) + 4, y + 10, l, { color: T.dim, font: '11px system-ui' });
+      });
+      this.traces.forEach((tr, k) => {
+        ctx.strokeStyle = tr.color; ctx.lineWidth = 2; ctx.beginPath(); let started = false;
+        const min = tr.min || 0, rng = (tr.max - min) || 1;
+        for (const d of this.data) {
+          if (d[0] < t0) continue;
+          const py = y + h - (d[k + 1] - min) / rng * (h - 8) - 4;
+          started ? ctx.lineTo(X(d[0]), py) : (ctx.moveTo(X(d[0]), py), started = true);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+      this.traces.forEach((tr, k) => SC.text(ctx, x + 8 + k * 110, y + h + 14, '■ ' + tr.name, { color: tr.color, font: '12px system-ui' }));
+    }
+  };
+
+  /* ---------- DOM controls ---------- */
+  SC.slider = function (parent, o) {
+    const wrap = document.createElement('label'); wrap.className = 'sc-slider';
+    wrap.innerHTML = `<span class="sc-l">${o.label}</span><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${o.value}"><span class="sc-v"></span>`;
+    const inp = wrap.querySelector('input'), out = wrap.querySelector('.sc-v');
+    const fmt = o.format || (v => v + (o.unit ? ' ' + o.unit : ''));
+    const upd = () => { const v = parseFloat(inp.value); out.textContent = fmt(v); o.onInput && o.onInput(v); };
+    inp.addEventListener('input', upd); parent.appendChild(wrap); upd();
+    return inp;
+  };
+  SC.button = function (parent, text, onClick, cls = '') {
+    const b = document.createElement('button'); b.className = 'sc-btn ' + cls; b.textContent = text;
+    b.addEventListener('click', onClick); parent.appendChild(b); return b;
+  };
+  SC.fmt = function (v, unit, digits = 3) { // engineering prefix formatter
+    const a = Math.abs(v), p = [[1e-9, 'n'], [1e-6, 'µ'], [1e-3, 'm'], [1, ''], [1e3, 'k'], [1e6, 'M']];
+    let s = p[3]; for (const q of p) if (a >= q[0] * 0.9999) s = q;
+    if (a === 0) s = p[3];
+    let n = (v / s[0]).toPrecision(digits);
+    if (n.includes('.') && !n.includes('e')) n = n.replace(/0+$/, '').replace(/\.$/, ''); // strip only decimal zeros
+    return n + ' ' + s[1] + unit;
+  };
+
+  /* Standard CSS for controls (call once). */
+  SC.injectCSS = function () {
+    const T = SC.theme, st = document.createElement('style');
+    st.textContent = `
+      .sc-slider{display:grid;grid-template-columns:7.5em 1fr 6em;align-items:center;gap:.6em;margin:.35em 0;color:${T.ink};font:${T.font}}
+      .sc-slider input{width:100%;accent-color:${T.accent}} .sc-v{font:${T.mono};text-align:right;color:${T.accent}}
+      .sc-btn{background:${T.panel};color:${T.ink};border:1px solid ${T.grid};border-radius:8px;padding:.5em .9em;font:${T.font};cursor:pointer;margin:.2em}
+      .sc-btn:hover{border-color:${T.accent}} .sc-btn.on{background:${T.accent};color:#00131c;border-color:${T.accent}}`;
+    document.head.appendChild(st);
+  };
+
+  window.SimCore = SC;
+})();
+
+</script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const LEDS = { red: { vf: 2.0, hue: 0, name: 'red' }, yellow: { vf: 2.1, hue: 50, name: 'yellow' }, green: { vf: 2.2, hue: 120, name: 'green' },
+  blue: { vf: 3.1, hue: 220, name: 'blue' }, white: { vf: 3.2, hue: -1, name: 'white' } };
+const RS = [0, 47, 68, 100, 150, 220, 330, 470, 680, 1000, 1500, 2200];
+const S = { led: 'red', ri: 5, on: true, phase: 0, I: 0, vl: 0, vp: 5 };
+const RPIN = 25, NVT = 0.05;
+// LED: V(I) = n·Vt·ln(I/Is + 1), with Is chosen so V(20 mA) = VF
+const vLed = (I, vf) => I <= 0 ? 0 : NVT * Math.log(I / (0.02 / Math.exp(vf / NVT)) + 1);
+function solve() { // 5 = I·(R + Rpin) + V_led(I), solved by bisection
+  const R = RS[S.ri] + RPIN, vf = LEDS[S.led].vf;
+  if (!S.on) { S.I = 0; S.vl = 0; S.vp = 0; return; }
+  let lo = 0, hi = 5 / RPIN;
+  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; (m * R + vLed(m, vf) > 5) ? hi = m : lo = m; }
+  S.I = lo; S.vl = vLed(lo, vf); S.vp = 5 - lo * RPIN;
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.slider(ctl, { label: 'Resistor', min: 0, max: RS.length - 1, step: 1, value: S.ri, format: i => RS[i] ? (RS[i] >= 1000 ? RS[i] / 1000 + ' kΩ' : RS[i] + ' Ω') : 'none', onInput: v => { S.ri = v; } });
+Kit.choice(ctl, 'LED', Object.keys(LEDS).map(k => [k, k]), S.led, v => S.led = v);
+const bPin = SC.button(ctl, 'Pin D13: HIGH', () => { S.on = !S.on; bPin.textContent = 'Pin D13: ' + (S.on ? 'HIGH' : 'LOW'); });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.72 : 1.75, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall };
+  L.circ = tall ? [0, 0, w, h * 0.5] : [0, 0, w * 0.48, h];
+  L.plot = tall ? [44, h * 0.56, w - 60, h * 0.36] : [w * 0.56, h * 0.1, w * 0.4, h * 0.72];
+  const [cx, cy, cw, ch] = L.circ;
+  L.top = cy + ch * 0.22; L.bot = cy + ch * (tall ? 0.7 : 0.74); L.xr = cx + cw * 0.52; L.xl = cx + cw * 0.84;
+  L.pinBox = [cx + cw * 0.05, L.top - 34, cw * 0.25, L.bot - L.top + 56];
+  L.gy = cy + ch * (tall ? 0.9 : 0.9);
+  L.path = new SC.Path([[L.pinBox[0] + L.pinBox[2], L.top], [L.xl, L.top], [L.xl, L.bot], [L.pinBox[0] + L.pinBox[2], L.bot]]);
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => { solve(); S.phase += Math.min(400, S.I / 0.0136 * 160) * dt; draw(); explain(); });
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const led = LEDS[S.led], R = RS[S.ri], over = S.I > 0.04, hot = S.I > 0.02;
+  const vMid = S.vl, pb = L.pinBox;
+  // Uno pin: 5 V source with its internal resistance
+  Kit.box(c, pb[0], pb[1], pb[2], pb[3], tall ? 'Uno D13' : 'Arduino pin D13', { stroke: over ? T.bad : T.grid, glow: over });
+  SC.text(c, pb[0] + 8, L.top + 24, S.on ? 'HIGH = 5 V' : 'LOW = 0 V', { color: col(S.on ? 5 : 0), font: 'bold 12px system-ui' });
+  SC.text(c, pb[0] + pb[2] - 12, L.top, 'D13', { align: 'right', font: 'bold 11px system-ui' }); SC.text(c, pb[0] + pb[2] - 12, L.bot, 'GND', { align: 'right', font: 'bold 11px system-ui' });
+  SC.text(c, pb[0] + 8, L.top + 42, '~25 Ω inside', { color: T.dim, font: '11px system-ui' });
+  if (over) SC.text(c, pb[0] + 8, pb[1] + pb[3] - 12, tall ? 'OVERLOAD!' : 'over 40 mA: damage!', { color: T.bad, font: 'bold 11px system-ui' });
+  // resistor along the top wire, LED down the right side
+  const x0 = pb[0] + pb[2];
+  SC.wire(c, [[x0, L.top], [L.xr - 50, L.top]], col(S.vp), 4);
+  if (R > 0) SC.resistor(c, L.xr - 50, L.top, L.xr + 50, L.top, col(S.vp), col(vMid), (R >= 1000 ? R / 1000 + ' kΩ' : R + ' Ω'));
+  else { SC.wire(c, [[L.xr - 50, L.top], [L.xr + 50, L.top]], col(S.vp), 4); SC.text(c, L.xr, L.top - 18, 'no resistor', { align: 'center', color: T.bad, font: 'bold 12px system-ui' }); }
+  SC.wire(c, [[L.xr + 50, L.top], [L.xl, L.top], [L.xl, L.top + (L.bot - L.top) * 0.3]], col(vMid), 4);
+  const glow = Math.min(1, S.I / 0.02), hue = led.hue < 0 ? 50 : led.hue;
+  if (led.hue < 0 && glow > 0.01) { c.save(); const g = c.createRadialGradient(L.xl, (L.top + L.bot) / 2, 2, L.xl, (L.top + L.bot) / 2, 50); g.addColorStop(0, `rgba(255,255,255,${0.9 * glow})`); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(L.xl - 50, (L.top + L.bot) / 2 - 50, 100, 100); c.restore(); }
+  SC.led(c, L.xl, L.top + (L.bot - L.top) * 0.3, L.xl, L.top + (L.bot - L.top) * 0.7, col(vMid), col(0), led.hue < 0 ? 0 : glow, hue);
+  SC.text(c, L.xl + 16, (L.top + L.bot) / 2, tall ? led.name : led.name + ' LED', { font: '12px system-ui' });
+  SC.wire(c, [[L.xl, L.top + (L.bot - L.top) * 0.7], [L.xl, L.bot], [pb[0] + pb[2], L.bot]], col(0), 4);
+  SC.terminal(c, pb[0] + pb[2], L.top); SC.terminal(c, pb[0] + pb[2], L.bot);
+  if (S.I > 1e-5) SC.carriers(c, L.path, S.phase, 22, 'conventional', Math.min(1, 0.3 + S.I / 0.02), p => Math.abs(p[0] - L.xl) < 2 && p[1] > L.top + (L.bot - L.top) * 0.3 + 4 && p[1] < L.top + (L.bot - L.top) * 0.7 - 4);
+  // current gauge
+  const gx = L.circ[0] + L.circ[2] * 0.08, gy = L.gy, gw = L.circ[2] * 0.84;
+  SC.text(c, gx, gy - 26, 'current: ' + SC.fmt(S.I, 'A'), { color: over ? T.bad : T.ink, font: 'bold 11px system-ui' });
+  const imax = 0.06, X = i => gx + Math.min(1, i / imax) * gw;
+  c.fillStyle = T.panel; c.fillRect(gx, gy - 5, gw, 10);
+  c.fillStyle = over ? T.bad : hot ? T.warn : T.good; c.fillRect(gx, gy - 5, X(S.I) - gx, 10);
+  [[0.02, '20 mA'], [0.04, tall ? '40 max' : '40 mA max']].forEach(([i, t]) => { c.fillStyle = T.ink; c.fillRect(X(i) - 1, gy - 9, 2, 18); SC.text(c, X(i), gy + 18, t, { align: 'center', color: T.dim, font: '10px system-ui' }); });
+  // I–V plot with load line
+  const [px, py, pw, ph] = L.plot, VX = v => px + v / 5 * pw, IY = i => py + ph - Math.min(1, i / imax) * ph;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  c.strokeStyle = T.grid; c.lineWidth = 1;
+  for (let v = 1; v < 5; v++) { c.beginPath(); c.moveTo(VX(v), py); c.lineTo(VX(v), py + ph); c.stroke(); }
+  [0.02, 0.04].forEach(i => { c.save(); c.setLineDash([4, 4]); c.strokeStyle = i === 0.04 ? T.bad : T.dim; c.beginPath(); c.moveTo(px, IY(i)); c.lineTo(px + pw, IY(i)); c.stroke(); c.restore(); });
+  c.strokeStyle = led.hue < 0 ? '#ffffff' : `hsl(${led.hue},90%,60%)`; c.lineWidth = 2.5; c.beginPath();
+  for (let k = 0; k <= 120; k++) { const i = imax * k / 120, v = vLed(i, led.vf); k ? c.lineTo(VX(v), IY(i)) : c.moveTo(VX(v), IY(i)); }
+  c.stroke();
+  if (S.on) { const Rt = R + RPIN; c.strokeStyle = T.accent; c.lineWidth = 2; c.beginPath(); c.moveTo(VX(5), IY(0)); const vEnd = Math.max(0, 5 - imax * Rt); c.lineTo(VX(vEnd), IY((5 - vEnd) / Rt)); c.stroke();
+    c.fillStyle = T.warn; c.beginPath(); c.arc(VX(S.vl), IY(S.I), 6, 0, 7); c.fill(); }
+  SC.text(c, px, py - 10, 'LED current (mA) vs LED voltage', { color: T.dim, font: '11px system-ui' });
+  for (let v = 0; v <= 5; v++) SC.text(c, VX(v), py + ph + 12, v + ' V', { align: 'center', color: T.dim, font: '10px system-ui' });
+  [0, 20, 40, 60].forEach(m => SC.text(c, px - 6, IY(m / 1000), String(m), { align: 'right', color: T.dim, font: '10px system-ui' }));
+  if (S.on && !tall) SC.text(c, px + pw - 4, py + 12, 'load line of R', { align: 'right', color: T.accent, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const R = RS[S.ri], led = LEDS[S.led], I = S.I, mA = (I * 1000).toFixed(1);
+  Kit.readouts([['Pin', S.vp.toFixed(2) + ' V'], ['LED V', S.vl.toFixed(2) + ' V'], ['Across R', (I * R).toFixed(2) + ' V'],
+    ['Current', SC.fmt(I, 'A')], ['LED power', SC.fmt(I * S.vl, 'W')], ['R power', SC.fmt(I * I * R, 'W')]]);
+  let t;
+  if (!S.on) t = 'The pin is <b>LOW</b> (0 V). Both ends of the circuit are at 0 V, so no current flows and the LED is off.';
+  else if (R === 0) t = `<b>No resistor.</b> Only the pin's own ~25 Ω limits the current, so about <b>${mA} mA</b> flows. That is far over the 40 mA absolute maximum: the pin or the LED will be damaged. The LED's voltage barely changes with current, so it cannot limit the current by itself.`;
+  else if (I > 0.04) t = `<b>${mA} mA is over the 40 mA absolute maximum.</b> ${R} Ω is too small. The pin's voltage sags to ${S.vp.toFixed(2)} V. Use a bigger resistor.`;
+  else if (I > 0.02) t = `<b>${mA} mA: bright, but over the 20 mA recommended limit.</b> The resistor drops (5 − ${S.vl.toFixed(2)}) V across ${R} Ω. Fine for a quick test, but pick a larger resistor for a design that runs all day.`;
+  else if (I < 0.001) t = `<b>Only ${mA} mA.</b> ${R >= 1000 ? R / 1000 + ' kΩ' : R + ' Ω'} leaves too little current, so the LED is very dim. ${led.vf > 3 ? 'A ' + led.name + ' LED needs about 3.1 V, so less voltage is left over for the resistor.' : 'Try 220–470 Ω.'}`;
+  else t = `<b>${mA} mA: a safe current.</b> The LED takes about ${S.vl.toFixed(2)} V. The rest, ${(I * R).toFixed(2)} V, is across the resistor, and Ohm's law gives I = ${(I * R).toFixed(2)} V ÷ ${R} Ω = ${mA} mA. The yellow dot is where the resistor's load line crosses the LED curve.`;
+  Kit.explain(t);
+  const rows = Object.keys(LEDS).map(k => { const vf = LEDS[k].vf; return [k, vf.toFixed(1) + ' V', Math.round((5 - vf) / 0.015) + ' Ω', Math.round((5 - vf) / 0.01) + ' Ω']; });
+  Kit.table($('tbl'), ['LED', 'V<sub>F</sub>', 'R for 15 mA', 'R for 10 mA'], rows, Object.keys(LEDS).indexOf(S.led));
+}
+
+</script>
+</body>
+</html>

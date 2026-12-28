@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch Bounce and Debouncing | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Zoom into the first 60 ms of a button press. A real button bounces, so code that counts every change counts one press many times. See how a short delay after each change fixes it.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#l10">← MTE 3123 course page</a>
+  <h1>Switch Bounce and Debouncing</h1>
+  <p class="sub">Zoom into the first 60 ms of a button press. A real button bounces, so code that counts every change counts one press many times. See how a short delay after each change fixes it.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="A zoomed waveform of a bouncing push-button signal over 60 milliseconds, with markers where simple code and debounced code count a press, and two LEDs that toggle on each count"></canvas>
+      <div class="legend"><span>0 V</span><span class="bar" id="vbar"></span><span>5 V</span></div>
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<pre class="code" id="code"></pre>
+
+    </section>
+  </div>
+  <aside>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Explain what contact bounce is and how long it lasts.</li>
+<li>Predict how many presses simple change-detection code counts for one bouncy press.</li>
+<li>Use a short delay after each change (debouncing) so one press counts once.</li>
+<li>Choose a debounce time: longer than the bounce, shorter than a fast double press.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>Typical bounce: a few transitions within 1–10 ms.<br>
+A simple <code>loop()</code> runs thousands of times per millisecond, so it sees every bounce.<br>
+Lesson 10 uses <code>delay(50)</code>: long enough to cover the bounce, and short enough that two quick presses (about 150 ms apart) still count twice.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>The bounce is randomised but realistic: 2–8 contact bounces in the first 1–8 ms. Tinkercad's simulated buttons don't bounce, which is why this only shows up on the bench.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script>/* sim-core.js (inlined) */
+/* sim-core.js — shared helpers for Ravi's electronics & embedded-systems sims.
+ * Zero dependencies. Paste inside a <script> tag (self-contained pages) or load
+ * from /assets/js/sim-core.js on the GitHub Pages site.
+ * Everything lives on window.SimCore.
+ */
+(function () {
+  const SC = {};
+
+  /* ---------- theme ---------- */
+  SC.theme = {
+    bg: '#0f1420', panel: '#171e2e', grid: '#222b3f', ink: '#e6ebf5', dim: '#8a96ad',
+    wire: '#5b6680', accent: '#4cc9f0', warn: '#ffb703', good: '#80ed99', bad: '#ff5d73',
+    vLow: [214, 80, 55],   // HSL for 0 V  (blue)
+    vHigh: [355, 85, 60],  // HSL for Vmax (red)
+    font: '13px "Inter", system-ui, sans-serif', mono: '13px "JetBrains Mono", ui-monospace, monospace'
+  };
+
+  /* Voltage -> colour (blue = 0 V, red = Vmax). Students learn to "read" voltage by colour. */
+  SC.voltColor = function (v, vmax) {
+    const t = Math.max(0, Math.min(1, vmax ? v / vmax : 0));
+    const a = SC.theme.vLow, b = SC.theme.vHigh;
+    let dh = b[0] - a[0]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const h = (a[0] + dh * t + 360) % 360;
+    return `hsl(${h.toFixed(0)},${(a[1] + (b[1] - a[1]) * t).toFixed(0)}%,${(a[2] + (b[2] - a[2]) * t).toFixed(0)}%)`;
+  };
+
+  /* ---------- canvas ---------- */
+  /* Crisp, responsive canvas. Draw in CSS pixels; width follows its container,
+   * height = width / aspect (clamped). onResize(w,h) is called after each resize. */
+  SC.setupCanvas = function (canvas, aspect, onResize, minH = 220, maxH = 640) {
+    const ctx = canvas.getContext('2d');
+    const state = { ctx, w: 0, h: 0 };
+    function resize() {
+      const w = canvas.parentElement.clientWidth;
+      const a = typeof aspect === 'function' ? aspect(w) : aspect;
+      const h = Math.max(minH, Math.min(maxH, w / a));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      state.w = w; state.h = h;
+      onResize && onResize(w, h);
+    }
+    new ResizeObserver(resize).observe(canvas.parentElement);
+    resize();
+    return state;
+  };
+
+  /* ---------- animation loop ---------- */
+  /* step(dt) gets real seconds since last frame (capped so tab-switching doesn't explode physics). */
+  SC.loop = function (step) {
+    let last = performance.now(), running = true;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (running) step(dt); else step(0);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { pause() { running = false; }, play() { running = true; }, get running() { return running; } };
+  };
+
+  /* ---------- paths & current flow ---------- */
+  /* A polyline through which charge carriers move. pts = [[x,y],...] */
+  SC.Path = class {
+    constructor(pts) { this.set(pts); }
+    set(pts) {
+      this.pts = pts; this.seg = []; this.len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        this.seg.push(l); this.len += l;
+      }
+    }
+    at(s) { // point at arc-length s
+      s = ((s % this.len) + this.len) % this.len;
+      for (let i = 0; i < this.seg.length; i++) {
+        if (s <= this.seg[i]) {
+          const t = this.seg[i] ? s / this.seg[i] : 0, a = this.pts[i], b = this.pts[i + 1];
+          return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        s -= this.seg[i];
+      }
+      return this.pts[this.pts.length - 1];
+    }
+  };
+
+  /* Draw a wire segment coloured by its node voltage. */
+  SC.wire = function (ctx, pts, color, width = 4) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.restore();
+  };
+
+  /* Charge carriers along a Path. phase advances with current; spacing in px.
+   * mode 'electron' draws small blue-white dots, 'conventional' draws yellow arrows-ish dots. */
+  SC.carriers = function (ctx, path, phase, spacing = 22, mode = 'conventional', alpha = 1, skip = null) {
+    if (alpha <= 0.02) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, alpha);
+    ctx.fillStyle = mode === 'electron' ? '#cfe8ff' : SC.theme.warn;
+    const n = Math.max(1, Math.round(path.len / spacing)), sp = path.len / n; // even spacing, seamless wrap
+    for (let i = 0; i < n; i++) {
+      const p = path.at(i * sp + phase);
+      if (skip && skip(p)) continue; // e.g. hide carriers inside a capacitor gap or battery
+      ctx.beginPath(); ctx.arc(p[0], p[1], mode === 'electron' ? 2.6 : 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- components (all take endpoints so they slot into wires) ---------- */
+  function frame2(ctx, x1, y1, x2, y2) { // rotate so component lies along +x from (0,0) to (L,0)
+    const L = Math.hypot(x2 - x1, y2 - y1), a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(a); return L;
+  }
+
+  /* Resistor with a voltage gradient from va to vb (shows the drop across it). */
+  SC.resistor = function (ctx, x1, y1, x2, y2, colA, colB, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), body = Math.min(70, L * 0.6), s = (L - body) / 2;
+    const g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, colA); g.addColorStop(1, colB);
+    ctx.strokeStyle = g; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0);
+    const zig = 6, amp = 9;
+    for (let i = 1; i <= zig; i++) ctx.lineTo(s + body * (i - 0.5) / zig, i % 2 ? -amp : amp);
+    ctx.lineTo(s + body, 0); ctx.lineTo(L, 0); ctx.stroke();
+    if (label) { ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.fillText(label, L / 2, -18); }
+    ctx.restore();
+  };
+
+  /* Capacitor. frac = charge fraction 0..1 (draws +/- charges on plates). */
+  SC.capacitor = function (ctx, x1, y1, x2, y2, colA, colB, frac, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), gap = 10, m = L / 2, pw = 40;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - gap / 2, 0); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(m - gap / 2, -pw / 2); ctx.lineTo(m - gap / 2, pw / 2); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, -pw / 2); ctx.lineTo(m + gap / 2, pw / 2); ctx.stroke();
+    const n = Math.round(Math.abs(frac) * 6);
+    ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const y = -pw / 2 + 4 + i * (pw - 8) / 5;
+      ctx.fillStyle = frac > 0 ? SC.theme.bad : SC.theme.accent; ctx.fillText(frac > 0 ? '+' : '−', m - gap / 2 - 9, y);
+      ctx.fillStyle = frac > 0 ? SC.theme.accent : SC.theme.bad; ctx.fillText(frac > 0 ? '−' : '+', m + gap / 2 + 9, y);
+    }
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 34);
+  };
+
+  /* Battery: (x1,y1) is + terminal end, (x2,y2) is − terminal end. */
+  SC.battery = function (ctx, x1, y1, x2, y2, colP, colN, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colP; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - 6, 0); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.beginPath(); ctx.moveTo(m + 6, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.strokeStyle = colP; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(m - 6, -22); ctx.lineTo(m - 6, 22); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(m + 6, -12); ctx.lineTo(m + 6, 12); ctx.stroke();
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 36);
+  };
+
+  /* LED from anode (x1,y1) to cathode (x2,y2). glow 0..1 */
+  SC.led = function (ctx, x1, y1, x2, y2, colA, colK, glow, hue = 0) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2, s = 13;
+    if (glow > 0.01) {
+      const g = ctx.createRadialGradient(m, 0, 2, m, 0, 46);
+      g.addColorStop(0, `hsla(${hue},100%,65%,${0.9 * glow})`); g.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m, 0, 46, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - s, 0); ctx.stroke();
+    ctx.strokeStyle = colK; ctx.beginPath(); ctx.moveTo(m + s, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.fillStyle = glow > 0.01 ? `hsl(${hue},${40 + 60 * glow}%,${22 + 48 * glow}%)` : '#3a3f4d';
+    ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - s, -s); ctx.lineTo(m + s, 0); ctx.lineTo(m - s, s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + s, -s); ctx.lineTo(m + s, s); ctx.stroke();
+    ctx.restore();
+  };
+
+  /* SPDT/SPST switch blade from pivot to target point. */
+  SC.switchBlade = function (ctx, px, py, tx, ty, color) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = SC.theme.ink; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill(); ctx.restore();
+  };
+  SC.terminal = function (ctx, x, y) {
+    ctx.save(); ctx.fillStyle = SC.theme.bg; ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  };
+  SC.ground = function (ctx, x, y) {
+    ctx.save(); ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    [[14, 0], [9, 5], [4, 10]].forEach(([w, d]) => { ctx.beginPath(); ctx.moveTo(x - w, y + d); ctx.lineTo(x + w, y + d); ctx.stroke(); });
+    ctx.restore();
+  };
+
+  function labelAt(ctx, x1, y1, x2, y2, text, off) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, mx + Math.sin(a) * off, my - Math.cos(a) * off); ctx.restore();
+  }
+  SC.text = function (ctx, x, y, s, opt = {}) {
+    ctx.save(); ctx.fillStyle = opt.color || SC.theme.ink; ctx.font = opt.font || SC.theme.font;
+    ctx.textAlign = opt.align || 'left'; ctx.textBaseline = opt.base || 'middle'; ctx.fillText(s, x, y); ctx.restore();
+  };
+
+  /* ---------- scope / strip chart ---------- */
+  /* traces: [{name, color, unit, max}] ; push(t, [v1, v2...]) ; draw(ctx, x, y, w, h, tWindow) */
+  SC.Scope = class {
+    constructor(traces, cap = 2000) { this.traces = traces; this.cap = cap; this.data = []; this.markers = []; }
+    clear() { this.data = []; this.markers = []; }
+    push(t, vals) { this.data.push([t, ...vals]); if (this.data.length > this.cap) this.data.shift(); }
+    mark(t, label) { this.markers.push([t, label]); }
+    draw(ctx, x, y, w, h, tWin) {
+      const T = SC.theme;
+      ctx.save(); ctx.fillStyle = T.panel; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1;
+      for (let i = 1; i < 10; i++) { ctx.beginPath(); ctx.moveTo(x + w * i / 10, y); ctx.lineTo(x + w * i / 10, y + h); ctx.stroke(); }
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
+      if (!this.data.length) { ctx.restore(); return; }
+      const tEnd = Math.max(tWin, this.data[this.data.length - 1][0]), t0 = tEnd - tWin;
+      const X = t => x + (t - t0) / tWin * w;
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      this.markers.forEach(([t, l]) => {
+        if (t < t0) return; ctx.strokeStyle = T.dim; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(X(t), y); ctx.lineTo(X(t), y + h); ctx.stroke(); ctx.setLineDash([]);
+        SC.text(ctx, X(t) + 4, y + 10, l, { color: T.dim, font: '11px system-ui' });
+      });
+      this.traces.forEach((tr, k) => {
+        ctx.strokeStyle = tr.color; ctx.lineWidth = 2; ctx.beginPath(); let started = false;
+        const min = tr.min || 0, rng = (tr.max - min) || 1;
+        for (const d of this.data) {
+          if (d[0] < t0) continue;
+          const py = y + h - (d[k + 1] - min) / rng * (h - 8) - 4;
+          started ? ctx.lineTo(X(d[0]), py) : (ctx.moveTo(X(d[0]), py), started = true);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+      this.traces.forEach((tr, k) => SC.text(ctx, x + 8 + k * 110, y + h + 14, '■ ' + tr.name, { color: tr.color, font: '12px system-ui' }));
+    }
+  };
+
+  /* ---------- DOM controls ---------- */
+  SC.slider = function (parent, o) {
+    const wrap = document.createElement('label'); wrap.className = 'sc-slider';
+    wrap.innerHTML = `<span class="sc-l">${o.label}</span><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${o.value}"><span class="sc-v"></span>`;
+    const inp = wrap.querySelector('input'), out = wrap.querySelector('.sc-v');
+    const fmt = o.format || (v => v + (o.unit ? ' ' + o.unit : ''));
+    const upd = () => { const v = parseFloat(inp.value); out.textContent = fmt(v); o.onInput && o.onInput(v); };
+    inp.addEventListener('input', upd); parent.appendChild(wrap); upd();
+    return inp;
+  };
+  SC.button = function (parent, text, onClick, cls = '') {
+    const b = document.createElement('button'); b.className = 'sc-btn ' + cls; b.textContent = text;
+    b.addEventListener('click', onClick); parent.appendChild(b); return b;
+  };
+  SC.fmt = function (v, unit, digits = 3) { // engineering prefix formatter
+    const a = Math.abs(v), p = [[1e-9, 'n'], [1e-6, 'µ'], [1e-3, 'm'], [1, ''], [1e3, 'k'], [1e6, 'M']];
+    let s = p[3]; for (const q of p) if (a >= q[0] * 0.9999) s = q;
+    if (a === 0) s = p[3];
+    let n = (v / s[0]).toPrecision(digits);
+    if (n.includes('.') && !n.includes('e')) n = n.replace(/0+$/, '').replace(/\.$/, ''); // strip only decimal zeros
+    return n + ' ' + s[1] + unit;
+  };
+
+  /* Standard CSS for controls (call once). */
+  SC.injectCSS = function () {
+    const T = SC.theme, st = document.createElement('style');
+    st.textContent = `
+      .sc-slider{display:grid;grid-template-columns:7.5em 1fr 6em;align-items:center;gap:.6em;margin:.35em 0;color:${T.ink};font:${T.font}}
+      .sc-slider input{width:100%;accent-color:${T.accent}} .sc-v{font:${T.mono};text-align:right;color:${T.accent}}
+      .sc-btn{background:${T.panel};color:${T.ink};border:1px solid ${T.grid};border-radius:8px;padding:.5em .9em;font:${T.font};cursor:pointer;margin:.2em}
+      .sc-btn:hover{border-color:${T.accent}} .sc-btn.on{background:${T.accent};color:#00131c;border-color:${T.accent}}`;
+    document.head.appendChild(st);
+  };
+
+  window.SimCore = SC;
+})();
+
+</script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+// Active-low button with INPUT_PULLUP: released = HIGH (5 V), pressed = LOW (0 V).
+const WIN = 65; // ms shown after the press starts
+const S = { edges: [], cursor: WIN, playing: false, db: 50, speed: 1, presses: 0,
+  naive: 0, deb: 0, ledN: 0, ledD: 0, counted: [], blocked: [], last: 'start', base: { n: 0, d: 0 } };
+function newPress() { // edge list (ms): level after each edge; first edge goes LOW
+  const n = 2 + Math.floor(Math.random() * 7), e = [[0, 0]]; let t = 0, lvl = 0;
+  for (let i = 0; i < n; i++) { t += 0.2 + Math.random() * 1.4; lvl ^= 1; e.push([t, lvl]); }
+  if (lvl === 1) { t += 0.3 + Math.random(); e.push([t, 0]); }
+  return e;
+}
+function level(t) { let l = 1; for (const [et, lv] of S.edges) { if (et <= t) l = lv; else break; } return l; }
+function analyse() { // which edges each version counts as a press (HIGH -> LOW changes)
+  S.counted = []; S.blocked = []; let lockUntil = -1;
+  S.edges.forEach(([t, lv], i) => {
+    if (lv === 0) S.counted.push({ t, who: 'naive' });
+    if (S.db === 0) { if (lv === 0) S.counted.push({ t, who: 'deb' }); return; }
+    if (t < lockUntil) { S.blocked.push(t); return; }
+    if (lv === 0) S.counted.push({ t, who: 'deb' });
+    lockUntil = t + S.db;  // delay(db) after any change: the code is not looking
+  });
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.button(ctl, '👆 Press the button', () => press());
+const bSpeed = SC.button(ctl, 'Replay: slow', () => { S.speed = S.speed === 1 ? 4 : 1; bSpeed.textContent = 'Replay: ' + (S.speed === 1 ? 'slow' : 'fast'); });
+SC.slider(ctl, { label: 'Debounce delay', min: 0, max: 200, step: 5, value: S.db, format: v => v ? v + ' ms' : 'none', onInput: v => { S.db = v; analyse(); recount(); S.last = 'db'; } });
+SC.button(ctl, '⟲ Reset counts', () => { S.presses = S.naive = S.deb = S.ledN = S.ledD = 0; S.base = { n: 0, d: 0 }; recount(); });
+S.base = { n: 0, d: 0 };
+function press() {
+  S.base = { n: S.naive, d: S.deb };
+  S.edges = newPress(); S.presses++; analyse(); S.cursor = -3; S.playing = true; S.last = 'press';
+}
+function recount() { // counts include what the cursor has already passed in this press
+  const n = S.counted.filter(c => c.who === 'naive' && c.t <= S.cursor).length, d = S.counted.filter(c => c.who === 'deb' && c.t <= S.cursor).length;
+  S.naive = S.base.n + n; S.deb = S.base.d + d; S.ledN = S.naive % 2; S.ledD = S.deb % 2;
+}
+$('code').innerHTML = [
+  '<span class="kw">bool</span> now = <span class="fn">digitalRead</span>(<span class="num">2</span>);  <span class="cm">// INPUT_PULLUP</span>',
+  '<span class="kw">if</span> (now != last) {',
+  '  <span class="kw">if</span> (now == LOW) count++;     <span class="cm">// pressed</span>',
+  '  <span class="fn">delay</span>(<span class="num">50</span>);                   <span class="cm">// ignore the bounce</span>',
+  '}',
+  'last = now;'
+].map((l, i) => `<span class="ln"><span class="no">${i + 1}</span>${l}</span>`).join('');
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.78 : 2.0, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, plot: [tall ? 34 : 60, h * 0.1, w - (tall ? 48 : 230), h * (tall ? 0.42 : 0.56)] };
+  L.leds = tall ? [[w * 0.3, h * 0.82], [w * 0.75, h * 0.82]] : [[w - 120, h * 0.3], [w - 120, h * 0.66]];
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  if (S.playing) { S.cursor += dt * 1000 * (S.speed === 1 ? 0.022 : 0.09); if (S.cursor >= WIN) { S.cursor = WIN; S.playing = false; } recount(); }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [px, py, pw, ph] = L.plot, X = t => px + (t + 5) / (WIN + 5) * pw, Y = l => py + (l ? 0.12 : 0.88) * ph;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  c.strokeStyle = T.grid; c.lineWidth = 1;
+  for (let t = 0; t <= WIN; t += 10) { c.beginPath(); c.moveTo(X(t), py); c.lineTo(X(t), py + ph); c.stroke(); SC.text(c, X(t), py + ph + 13, t + ' ms', { align: 'center', color: T.dim, font: '10px system-ui' }); }
+  SC.text(c, px, py - 12, tall ? 'pin D2 after the press' : 'Pin D2 voltage, from the moment the contacts first touch', { color: T.dim, font: '11px system-ui' });
+  SC.text(c, px - 6, Y(1), '5 V', { align: 'right', color: col(5), font: '10px system-ui' }); SC.text(c, px - 6, Y(0), '0 V', { align: 'right', color: col(0), font: '10px system-ui' });
+  // debounce windows
+  if (S.db > 0) { let lock = -1; S.edges.forEach(([t]) => { if (t >= lock) { c.fillStyle = 'rgba(128,237,153,.10)'; c.fillRect(X(t), py, Math.min(X(t + S.db), px + pw) - X(t), ph); lock = t + S.db; } }); }
+  // waveform up to the cursor
+  if (S.edges.length) {
+    c.save(); c.beginPath(); c.rect(px, py, X(S.cursor) - px, ph); c.clip();
+    c.lineWidth = 3; c.beginPath(); let l = 1; c.moveTo(X(-5), Y(1));
+    for (const [t, lv] of S.edges) { c.lineTo(X(t), Y(l)); c.lineTo(X(t), Y(lv)); l = lv; }
+    c.lineTo(X(WIN), Y(l)); c.strokeStyle = T.accent; c.stroke(); c.restore();
+    // count markers
+    S.counted.forEach(k => { if (k.t > S.cursor) return; const y = k.who === 'naive' ? py + ph + 26 : py + ph + 42;
+      c.fillStyle = k.who === 'naive' ? T.bad : T.good; c.beginPath(); c.moveTo(X(k.t), y - 7); c.lineTo(X(k.t) - 5, y + 2); c.lineTo(X(k.t) + 5, y + 2); c.closePath(); c.fill(); });
+    S.blocked.forEach(t => { if (t > S.cursor) return; SC.text(c, X(t), py + ph * 0.5, '×', { align: 'center', color: T.good, font: 'bold 12px system-ui' }); });
+    c.strokeStyle = T.warn; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X(S.cursor), py); c.lineTo(X(S.cursor), py + ph); c.stroke();
+  } else SC.text(c, px + pw / 2, py + ph / 2, 'Press the button to capture a press', { align: 'center', color: T.dim, font: '13px system-ui' });
+  SC.text(c, px + pw, py + ph + 28, tall ? '▲ no debounce' : '▲ counted with no debounce', { align: 'right', color: T.bad, font: '10px system-ui' });
+  SC.text(c, px + pw, py + ph + 44, S.db ? (tall ? `▲ delay(${S.db})` : `▲ counted with delay(${S.db})`) : '▲ (no delay set)', { align: 'right', color: T.good, font: '10px system-ui' });
+  // the two LEDs that toggle on every counted press
+  [['No debounce', S.ledN, S.naive], [S.db ? `delay(${S.db})` : 'no delay', S.ledD, S.deb]].forEach(([lab, on, n], i) => {
+    const [x, y] = L.leds[i];
+    SC.led(c, x - 18, y, x + 18, y, col(on ? 3 : 0), col(0), on ? 1 : 0, i ? 120 : 0);
+    SC.text(c, x, y - 30, lab, { align: 'center', font: 'bold 12px system-ui', color: i ? T.good : T.bad });
+    SC.text(c, x, y + 26, `${n} counted · LED ${on ? 'ON' : 'OFF'}`, { align: 'center', color: T.ink, font: '11px system-ui' });
+  });
+  SC.text(c, tall ? w / 2 : w - 120, tall ? h * 0.69 : h * 0.1, `real presses: ${S.presses}`, { align: 'center', color: T.warn, font: 'bold 12px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const thisN = S.counted.filter(c => c.who === 'naive').length, thisD = S.counted.filter(c => c.who === 'deb').length;
+  const bounces = Math.max(0, S.edges.length - 1);
+  Kit.readouts([['Real presses', S.presses], ['No debounce', S.naive], ['Debounced', S.deb], ['Bounces', S.edges.length ? bounces : '–'],
+    ['Last bounce', S.edges.length ? S.edges[S.edges.length - 1][0].toFixed(1) + ' ms' : '–'], ['Delay', S.db ? S.db + ' ms' : 'none']]);
+  let t;
+  if (S.last === 'start') t = 'This button is wired active-low with <b>INPUT_PULLUP</b>: released reads HIGH, pressed reads LOW. Press it to capture the first 60 ms of a real press, then watch it replay slowly.';
+  else if (S.playing) t = 'Replaying the press in slow motion. Each <b style="color:var(--bad)">red</b> triangle is where code with no debounce sees HIGH → LOW and counts a press. Each <b style="color:var(--good)">green</b> triangle is a count with the delay.';
+  else if (S.db === 0) t = `<b>No debounce:</b> this one press bounced ${bounces} times, and the code counted <b>${thisN}</b> presses. The LED toggled ${thisN} times, so it ends ${thisN % 2 ? 'ON' : 'OFF'} by chance. Set a debounce delay to fix it.`;
+  else if (S.edges.length && S.edges[S.edges.length - 1][0] > S.db) t = `<b>The delay is too short.</b> The bounce lasted ${S.edges[S.edges.length - 1][0].toFixed(1)} ms but the code looked again after ${S.db} ms, so it still counted ${thisD}. Make the delay longer.`;
+  else t = `<b>One press, one count.</b> The code counts the first HIGH → LOW change, then <code>delay(${S.db})</code> stops it from looking while the contacts bounce (green shading). The ${bounces} bounces are ignored (×). Without the delay it would have counted ${thisN}.`;
+  if (S.db > 150 && !S.playing && S.last !== 'start') t += ` A ${S.db} ms delay is long, though: a quick double press could be missed.`;
+  Kit.explain(t);
+}
+
+</script>
+</body>
+</html>

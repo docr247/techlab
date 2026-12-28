@@ -1,0 +1,127 @@
+<!--meta {"title":"Switch Bounce and Debouncing","sub":"Zoom into the first 60 ms of a button press. A real button bounces, so code that counts every change counts one press many times. See how a short delay after each change fixes it.","lesson":"l10","aria":"A zoomed waveform of a bouncing push-button signal over 60 milliseconds, with markers where simple code and debounced code count a press, and two LEDs that toggle on each count"}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<!--objectives-->
+<li>Explain what contact bounce is and how long it lasts.</li>
+<li>Predict how many presses simple change-detection code counts for one bouncy press.</li>
+<li>Use a short delay after each change (debouncing) so one press counts once.</li>
+<li>Choose a debounce time: longer than the bounce, shorter than a fast double press.</li>
+<!--notes-->
+<p>Typical bounce: a few transitions within 1–10 ms.<br>
+A simple <code>loop()</code> runs thousands of times per millisecond, so it sees every bounce.<br>
+Lesson 10 uses <code>delay(50)</code>: long enough to cover the bounce, and short enough that two quick presses (about 150 ms apart) still count twice.</p>
+<!--simple-->
+<p>The bounce is randomised but realistic: 2–8 contact bounces in the first 1–8 ms. Tinkercad's simulated buttons don't bounce, which is why this only shows up on the bench.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+// Active-low button with INPUT_PULLUP: released = HIGH (5 V), pressed = LOW (0 V).
+const WIN = 65; // ms shown after the press starts
+const S = { edges: [], cursor: WIN, playing: false, db: 50, speed: 1, presses: 0,
+  naive: 0, deb: 0, ledN: 0, ledD: 0, counted: [], blocked: [], last: 'start', base: { n: 0, d: 0 } };
+function newPress() { // edge list (ms): level after each edge; first edge goes LOW
+  const n = 2 + Math.floor(Math.random() * 7), e = [[0, 0]]; let t = 0, lvl = 0;
+  for (let i = 0; i < n; i++) { t += 0.2 + Math.random() * 1.4; lvl ^= 1; e.push([t, lvl]); }
+  if (lvl === 1) { t += 0.3 + Math.random(); e.push([t, 0]); }
+  return e;
+}
+function level(t) { let l = 1; for (const [et, lv] of S.edges) { if (et <= t) l = lv; else break; } return l; }
+function analyse() { // which edges each version counts as a press (HIGH -> LOW changes)
+  S.counted = []; S.blocked = []; let lockUntil = -1;
+  S.edges.forEach(([t, lv], i) => {
+    if (lv === 0) S.counted.push({ t, who: 'naive' });
+    if (S.db === 0) { if (lv === 0) S.counted.push({ t, who: 'deb' }); return; }
+    if (t < lockUntil) { S.blocked.push(t); return; }
+    if (lv === 0) S.counted.push({ t, who: 'deb' });
+    lockUntil = t + S.db;  // delay(db) after any change: the code is not looking
+  });
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.button(ctl, '👆 Press the button', () => press());
+const bSpeed = SC.button(ctl, 'Replay: slow', () => { S.speed = S.speed === 1 ? 4 : 1; bSpeed.textContent = 'Replay: ' + (S.speed === 1 ? 'slow' : 'fast'); });
+SC.slider(ctl, { label: 'Debounce delay', min: 0, max: 200, step: 5, value: S.db, format: v => v ? v + ' ms' : 'none', onInput: v => { S.db = v; analyse(); recount(); S.last = 'db'; } });
+SC.button(ctl, '⟲ Reset counts', () => { S.presses = S.naive = S.deb = S.ledN = S.ledD = 0; S.base = { n: 0, d: 0 }; recount(); });
+S.base = { n: 0, d: 0 };
+function press() {
+  S.base = { n: S.naive, d: S.deb };
+  S.edges = newPress(); S.presses++; analyse(); S.cursor = -3; S.playing = true; S.last = 'press';
+}
+function recount() { // counts include what the cursor has already passed in this press
+  const n = S.counted.filter(c => c.who === 'naive' && c.t <= S.cursor).length, d = S.counted.filter(c => c.who === 'deb' && c.t <= S.cursor).length;
+  S.naive = S.base.n + n; S.deb = S.base.d + d; S.ledN = S.naive % 2; S.ledD = S.deb % 2;
+}
+$('code').innerHTML = [
+  '<span class="kw">bool</span> now = <span class="fn">digitalRead</span>(<span class="num">2</span>);  <span class="cm">// INPUT_PULLUP</span>',
+  '<span class="kw">if</span> (now != last) {',
+  '  <span class="kw">if</span> (now == LOW) count++;     <span class="cm">// pressed</span>',
+  '  <span class="fn">delay</span>(<span class="num">50</span>);                   <span class="cm">// ignore the bounce</span>',
+  '}',
+  'last = now;'
+].map((l, i) => `<span class="ln"><span class="no">${i + 1}</span>${l}</span>`).join('');
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.78 : 2.0, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, plot: [tall ? 34 : 60, h * 0.1, w - (tall ? 48 : 230), h * (tall ? 0.42 : 0.56)] };
+  L.leds = tall ? [[w * 0.3, h * 0.82], [w * 0.75, h * 0.82]] : [[w - 120, h * 0.3], [w - 120, h * 0.66]];
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  if (S.playing) { S.cursor += dt * 1000 * (S.speed === 1 ? 0.022 : 0.09); if (S.cursor >= WIN) { S.cursor = WIN; S.playing = false; } recount(); }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [px, py, pw, ph] = L.plot, X = t => px + (t + 5) / (WIN + 5) * pw, Y = l => py + (l ? 0.12 : 0.88) * ph;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  c.strokeStyle = T.grid; c.lineWidth = 1;
+  for (let t = 0; t <= WIN; t += 10) { c.beginPath(); c.moveTo(X(t), py); c.lineTo(X(t), py + ph); c.stroke(); SC.text(c, X(t), py + ph + 13, t + ' ms', { align: 'center', color: T.dim, font: '10px system-ui' }); }
+  SC.text(c, px, py - 12, tall ? 'pin D2 after the press' : 'Pin D2 voltage, from the moment the contacts first touch', { color: T.dim, font: '11px system-ui' });
+  SC.text(c, px - 6, Y(1), '5 V', { align: 'right', color: col(5), font: '10px system-ui' }); SC.text(c, px - 6, Y(0), '0 V', { align: 'right', color: col(0), font: '10px system-ui' });
+  // debounce windows
+  if (S.db > 0) { let lock = -1; S.edges.forEach(([t]) => { if (t >= lock) { c.fillStyle = 'rgba(128,237,153,.10)'; c.fillRect(X(t), py, Math.min(X(t + S.db), px + pw) - X(t), ph); lock = t + S.db; } }); }
+  // waveform up to the cursor
+  if (S.edges.length) {
+    c.save(); c.beginPath(); c.rect(px, py, X(S.cursor) - px, ph); c.clip();
+    c.lineWidth = 3; c.beginPath(); let l = 1; c.moveTo(X(-5), Y(1));
+    for (const [t, lv] of S.edges) { c.lineTo(X(t), Y(l)); c.lineTo(X(t), Y(lv)); l = lv; }
+    c.lineTo(X(WIN), Y(l)); c.strokeStyle = T.accent; c.stroke(); c.restore();
+    // count markers
+    S.counted.forEach(k => { if (k.t > S.cursor) return; const y = k.who === 'naive' ? py + ph + 26 : py + ph + 42;
+      c.fillStyle = k.who === 'naive' ? T.bad : T.good; c.beginPath(); c.moveTo(X(k.t), y - 7); c.lineTo(X(k.t) - 5, y + 2); c.lineTo(X(k.t) + 5, y + 2); c.closePath(); c.fill(); });
+    S.blocked.forEach(t => { if (t > S.cursor) return; SC.text(c, X(t), py + ph * 0.5, '×', { align: 'center', color: T.good, font: 'bold 12px system-ui' }); });
+    c.strokeStyle = T.warn; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X(S.cursor), py); c.lineTo(X(S.cursor), py + ph); c.stroke();
+  } else SC.text(c, px + pw / 2, py + ph / 2, 'Press the button to capture a press', { align: 'center', color: T.dim, font: '13px system-ui' });
+  SC.text(c, px + pw, py + ph + 28, tall ? '▲ no debounce' : '▲ counted with no debounce', { align: 'right', color: T.bad, font: '10px system-ui' });
+  SC.text(c, px + pw, py + ph + 44, S.db ? (tall ? `▲ delay(${S.db})` : `▲ counted with delay(${S.db})`) : '▲ (no delay set)', { align: 'right', color: T.good, font: '10px system-ui' });
+  // the two LEDs that toggle on every counted press
+  [['No debounce', S.ledN, S.naive], [S.db ? `delay(${S.db})` : 'no delay', S.ledD, S.deb]].forEach(([lab, on, n], i) => {
+    const [x, y] = L.leds[i];
+    SC.led(c, x - 18, y, x + 18, y, col(on ? 3 : 0), col(0), on ? 1 : 0, i ? 120 : 0);
+    SC.text(c, x, y - 30, lab, { align: 'center', font: 'bold 12px system-ui', color: i ? T.good : T.bad });
+    SC.text(c, x, y + 26, `${n} counted · LED ${on ? 'ON' : 'OFF'}`, { align: 'center', color: T.ink, font: '11px system-ui' });
+  });
+  SC.text(c, tall ? w / 2 : w - 120, tall ? h * 0.69 : h * 0.1, `real presses: ${S.presses}`, { align: 'center', color: T.warn, font: 'bold 12px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const thisN = S.counted.filter(c => c.who === 'naive').length, thisD = S.counted.filter(c => c.who === 'deb').length;
+  const bounces = Math.max(0, S.edges.length - 1);
+  Kit.readouts([['Real presses', S.presses], ['No debounce', S.naive], ['Debounced', S.deb], ['Bounces', S.edges.length ? bounces : '–'],
+    ['Last bounce', S.edges.length ? S.edges[S.edges.length - 1][0].toFixed(1) + ' ms' : '–'], ['Delay', S.db ? S.db + ' ms' : 'none']]);
+  let t;
+  if (S.last === 'start') t = 'This button is wired active-low with <b>INPUT_PULLUP</b>: released reads HIGH, pressed reads LOW. Press it to capture the first 60 ms of a real press, then watch it replay slowly.';
+  else if (S.playing) t = 'Replaying the press in slow motion. Each <b style="color:var(--bad)">red</b> triangle is where code with no debounce sees HIGH → LOW and counts a press. Each <b style="color:var(--good)">green</b> triangle is a count with the delay.';
+  else if (S.db === 0) t = `<b>No debounce:</b> this one press bounced ${bounces} times, and the code counted <b>${thisN}</b> presses. The LED toggled ${thisN} times, so it ends ${thisN % 2 ? 'ON' : 'OFF'} by chance. Set a debounce delay to fix it.`;
+  else if (S.edges.length && S.edges[S.edges.length - 1][0] > S.db) t = `<b>The delay is too short.</b> The bounce lasted ${S.edges[S.edges.length - 1][0].toFixed(1)} ms but the code looked again after ${S.db} ms, so it still counted ${thisD}. Make the delay longer.`;
+  else t = `<b>One press, one count.</b> The code counts the first HIGH → LOW change, then <code>delay(${S.db})</code> stops it from looking while the contacts bounce (green shading). The ${bounces} bounces are ignored (×). Without the delay it would have counted ${thisN}.`;
+  if (S.db > 150 && !S.playing && S.last !== 'start') t += ` A ${S.db} ms delay is long, though: a quick double press could be missed.`;
+  Kit.explain(t);
+}

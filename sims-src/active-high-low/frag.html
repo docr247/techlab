@@ -1,0 +1,145 @@
+<!--meta {"title":"Active-High vs Active-Low Switches","sub":"Press each push button and watch the pin voltage and what the Arduino reads. Take the 10 kΩ resistor out to see why a pin must never be left floating.","lesson":"l5","aria":"Two push-button circuits side by side: active-high with a 10 kilohm pull-down, and active-low with a 10 kilohm pull-up, each feeding an Arduino input pin and a voltage trace"}-->
+<!--below-->
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Wire a push button as active-high (switch to 5 V, pull-down to GND) and as active-low (pull-up to 5 V, switch to GND).</li>
+<li>Predict the pin voltage and the reading, pressed and released, for each circuit.</li>
+<li>Explain why the resistor is needed: without it, the released pin floats.</li>
+<li>Show that the pressed current is small: 5 V ÷ 10 kΩ = 0.5 mA, not a short circuit.</li>
+<!--notes-->
+<p>Pressed current through the 10 kΩ resistor: 5 V ÷ 10 kΩ = 0.5 mA.<br>
+ATmega328P input thresholds at 5 V: reads LOW below about 1.5 V and HIGH above about 3.0 V. In between, the reading is not reliable.<br>
+The Arduino's own internal pull-up (INPUT_PULLUP) is about 20–50 kΩ.</p>
+<!--simple-->
+<p>A floating pin picks up noise from the room, your hand and nearby wires. Here that noise is a random drift plus a slow hum. Real noise depends on the wiring.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const C = [
+  { id: 'A', name: 'Active-high', short: 'High', pressed: false, res: true, v: 0, read: 0, I: 0, ph: 0, sc: new SC.Scope([{ name: 'pin V', color: T.accent, max: 5 }], 600) },
+  { id: 'B', name: 'Active-low', short: 'Low', pressed: false, res: true, v: 5, read: 1, I: 0, ph: 0, sc: new SC.Scope([{ name: 'pin V', color: T.accent, max: 5 }], 600) }
+];
+let t = 0, last = 'start';
+const noise = k => 2.5 + 1.9 * Math.sin(2 * Math.PI * (0.6 + 0.25 * k) * t) + 0.6 * Math.sin(2 * Math.PI * 3.1 * t + k) + (Math.random() - 0.5) * 0.9;
+function solve(c, k) {
+  const hi = c.id === 'A';
+  if (c.pressed) { c.v = hi ? 5 : 0; c.I = c.res ? 5 / 10e3 : 0; }
+  else if (c.res) { c.v = hi ? 0 : 5; c.I = 0; }
+  else { c.v = Math.max(0, Math.min(5, noise(k))); c.I = 0; }
+  c.float = !c.pressed && !c.res;
+  if (c.v > 3) c.read = 1; else if (c.v < 1.5) c.read = 0; // Schmitt-trigger input keeps the old value in between
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const bA = SC.button(ctl, 'Press active-high', () => toggle(0));
+const bB = SC.button(ctl, 'Press active-low', () => toggle(1));
+const rA = SC.button(ctl, 'Pull-down: fitted', () => res(0));
+const rB = SC.button(ctl, 'Pull-up: fitted', () => res(1));
+function toggle(i) { C[i].pressed = !C[i].pressed; last = 'press' + i; sync(); }
+function res(i) { C[i].res = !C[i].res; last = 'res' + i; sync(); }
+function sync() {
+  bA.textContent = C[0].pressed ? 'Release active-high' : 'Press active-high'; bA.classList.toggle('on', C[0].pressed);
+  bB.textContent = C[1].pressed ? 'Release active-low' : 'Press active-low'; bB.classList.toggle('on', C[1].pressed);
+  rA.textContent = 'Pull-down: ' + (C[0].res ? 'fitted' : 'removed'); rB.textContent = 'Pull-up: ' + (C[1].res ? 'fitted' : 'removed');
+}
+$('cv').addEventListener('click', e => { // tap a switch to press it
+  const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  L.panels.forEach((p, i) => { if (Math.abs(x - p.sx) < 40 && y > p.swT - 15 && y < p.swB + 15) toggle(i); });
+});
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.62 : 1.9, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, panels: [] };
+  for (let i = 0; i < 2; i++) {
+    const x = tall ? 0 : i * w / 2, y = tall ? i * h / 2 : 0, pw = tall ? w : w / 2, ph = tall ? h / 2 : h;
+    const p = { x, y, pw, ph, sx: x + pw * 0.2, rail: y + ph * 0.16, gnd: y + ph * 0.88, node: y + ph * 0.52 };
+    if (i === 0) { p.swT = y + ph * 0.24; p.swB = y + ph * 0.4; p.rT = y + ph * 0.62; p.rB = y + ph * 0.8; }
+    else { p.rT = y + ph * 0.22; p.rB = y + ph * 0.42; p.swT = y + ph * 0.62; p.swB = y + ph * 0.78; }
+    p.pin = [x + pw * 0.48, p.node - 26, pw * 0.42, tall ? 64 : 52];
+    p.scope = [x + pw * 0.48, y + ph * (tall ? 0.7 : 0.66), pw * 0.42, ph * (tall ? 0.15 : 0.18)];
+    L.panels.push(p);
+  }
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  t += dt;
+  C.forEach((c, k) => { solve(c, k); c.ph += (c.I > 0 ? 120 : 0) * dt; c.sc.push(t, [c.v]); });
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  C.forEach((ci, i) => {
+    const p = L.panels[i], x = p.sx, vN = ci.v, cN = ci.float ? '#8a7fb0' : col(vN);
+    if (i === 1 && !tall) { c.strokeStyle = T.grid; c.beginPath(); c.moveTo(p.x, 10); c.lineTo(p.x, h - 10); c.stroke(); }
+    if (i === 1 && tall) { c.strokeStyle = T.grid; c.beginPath(); c.moveTo(10, p.y); c.lineTo(w - 10, p.y); c.stroke(); }
+    SC.text(c, p.x + 12, p.y + 16, ci.name + (i === 0 ? ' (pull-down)' : ' (pull-up)'), { font: 'bold 13px system-ui' });
+    // rails
+    SC.wire(c, [[p.x + 14, p.rail], [x + 50, p.rail]], col(5), 4); SC.text(c, p.x + 14, p.rail - 11, '5 V', { font: '11px system-ui', color: col(5) });
+    SC.wire(c, [[p.x + 14, p.gnd], [x + 50, p.gnd]], col(0), 4); SC.text(c, p.x + 14, p.gnd + 13, 'GND', { font: '11px system-ui', color: T.dim });
+    const sw = (top, bot, vTop, vBot) => { // vertical push button between top and bot
+      SC.terminal(c, x, top); SC.terminal(c, x, bot);
+      const closed = ci.pressed, bx = closed ? 0 : 16;
+      c.save(); c.strokeStyle = closed ? col(vTop) : T.wire; c.lineWidth = 4; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x - 10 - bx, top + 4); c.lineTo(x - 10 - bx, bot - 4); c.stroke();
+      c.lineWidth = 2; c.beginPath(); c.moveTo(x - 10 - bx, (top + bot) / 2); c.lineTo(x - 26 - bx, (top + bot) / 2); c.stroke(); c.restore();
+      if (closed) SC.wire(c, [[x, top], [x - 10, top + 4], [x - 10, bot - 4], [x, bot]], col(vTop), 3);
+      SC.text(c, x + 12, (top + bot) / 2, closed ? 'pressed' : 'tap me', { color: closed ? T.warn : T.dim, font: '11px system-ui' });
+    };
+    const resistor = (top, bot, vTop, vBot) => {
+      if (ci.res) { SC.resistor(c, x, top, x, bot, col(vTop), col(vBot), ''); SC.text(c, x + 14, (top + bot) / 2, '10 kΩ', { font: '11px system-ui' }); }
+      else { SC.terminal(c, x, top); SC.terminal(c, x, bot); SC.text(c, x + 12, (top + bot) / 2, 'removed', { color: T.bad, font: '11px system-ui' }); }
+    };
+    if (i === 0) {
+      SC.wire(c, [[x, p.rail], [x, p.swT]], col(5), 4);
+      sw(p.swT, p.swB, 5, vN);
+      SC.wire(c, [[x, p.swB], [x, p.rT]], cN, 4);
+      resistor(p.rT, p.rB, vN, 0);
+      SC.wire(c, [[x, p.rB], [x, p.gnd]], col(0), 4);
+    } else {
+      SC.wire(c, [[x, p.rail], [x, p.rT]], col(5), 4);
+      resistor(p.rT, p.rB, 5, vN);
+      SC.wire(c, [[x, p.rB], [x, p.swT]], cN, 4);
+      sw(p.swT, p.swB, vN, 0);
+      SC.wire(c, [[x, p.swB], [x, p.gnd]], col(0), 4);
+    }
+    // tap to the pin
+    SC.wire(c, [[x, p.node], [p.pin[0], p.node]], cN, 3);
+    c.fillStyle = T.ink; c.beginPath(); c.arc(x, p.node, 4, 0, 7); c.fill();
+    const [bx, by, bw, bh] = p.pin;
+    Kit.box(c, bx, by, bw, bh, tall ? 'Uno pin D2' : 'Arduino pin D2', { stroke: ci.float ? T.bad : T.grid });
+    SC.text(c, bx + 8, by + 34, vN.toFixed(2) + ' V', { color: cN, font: 'bold ' + Kit.mono(13) });
+    SC.text(c, tall ? bx + 8 : bx + bw - 8, tall ? by + 52 : by + 34, ci.float ? 'reads ?' : 'reads ' + ci.read + (ci.read ? ' (HIGH)' : ' (LOW)'), { align: tall ? 'left' : 'right', color: ci.float ? T.bad : ci.read ? col(5) : T.accent, font: 'bold ' + Kit.mono(tall ? 11 : 12) });
+    // carriers: 5 V → resistor/switch → GND when pressed with the resistor fitted
+    if (ci.I > 0) SC.carriers(c, new SC.Path([[x, p.rail], [x, p.gnd]]), ci.ph, 16, 'conventional', 0.9, pt => pt[1] > p.swT - 2 && pt[1] < p.swB + 2 && !ci.pressed);
+    // scope of the pin voltage
+    const [sx, sy, sw2, sh] = p.scope;
+    ci.sc.draw(c, sx, sy, sw2, sh, 4);
+    [[1.5, 'LOW below 1.5 V'], [3, 'HIGH above 3 V']].forEach(([v, lab]) => { const yy = sy + sh - v / 5 * (sh - 8) - 4; c.save(); c.setLineDash([3, 3]); c.strokeStyle = T.dim; c.beginPath(); c.moveTo(sx, yy); c.lineTo(sx + sw2, yy); c.stroke(); c.restore(); if (!tall) SC.text(c, sx + sw2 - 4, yy - 7, lab, { align: 'right', color: T.dim, font: '10px system-ui' }); });
+  });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const [a, b] = C;
+  Kit.readouts([['High: pin', a.v.toFixed(2) + ' V'], ['High: reads', a.float ? '?' : a.read], ['High: I', SC.fmt(a.I, 'A')],
+    ['Low: pin', b.v.toFixed(2) + ' V'], ['Low: reads', b.float ? '?' : b.read], ['Low: I', SC.fmt(b.I, 'A')]]);
+  const k = last.endsWith('1') ? 1 : 0, ci = C[k];
+  let txt;
+  if (last === 'start') txt = 'Two ways to wire one push button. Tap a switch (or use the buttons below) to press it. Notice which circuit reads <b>1</b> when pressed and which reads <b>0</b>.';
+  else if (ci.float) txt = `<b>The ${k ? 'pull-up' : 'pull-down'} is removed and the switch is released.</b> Nothing connects the pin to 5 V or to GND, so it <b>floats</b>: it picks up noise and the reading jumps between 0 and 1 by itself. This is why every switch input needs a pull-up or pull-down resistor.`;
+  else if (k === 0) txt = ci.pressed ? `<b>Active-high, pressed.</b> The switch connects the pin to 5 V, so it reads <b>1</b>. ${ci.res ? 'A small current, 5 V ÷ 10 kΩ = <b>0.5 mA</b>, flows down through the pull-down. That is not a short circuit.' : 'With no pull-down, no current flows, but the pin will float when you let go.'}` :
+    '<b>Active-high, released.</b> The switch is open, so the 10 kΩ pull-down holds the pin at 0 V. It reads <b>0</b>. Pressed means 1: that is why it is called active-high.';
+  else txt = ci.pressed ? `<b>Active-low, pressed.</b> The switch connects the pin straight to GND, so it reads <b>0</b>. ${ci.res ? 'The current, 5 V ÷ 10 kΩ = <b>0.5 mA</b>, flows down through the pull-up and the switch.' : 'With no pull-up, the pin will float when you let go.'}` :
+    '<b>Active-low, released.</b> The switch is open, so the 10 kΩ pull-up holds the pin at 5 V. It reads <b>1</b>. Pressed means 0: that is why it is called active-low.';
+  Kit.explain(txt);
+  const rows = [['Active-high', 'released', '0 V', '0'], ['Active-high', 'pressed', '5 V', '1'], ['Active-low', 'released', '5 V', '1'], ['Active-low', 'pressed', '0 V', '0']];
+  const cur = ci.float ? -1 : k * 2 + (ci.pressed ? 1 : 0);
+  Kit.table($('tbl'), ['Circuit', 'Switch', 'Pin', 'Reads'], rows, cur);
+}
+sync();

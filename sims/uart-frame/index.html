@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serial (UART): One Character, Bit by Bit | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Watch Serial.print() send each character as a start bit, 8 data bits (least significant first) and a stop bit. Set the Serial Monitor to the wrong baud rate and see why you get garbage.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#l9">← MTE 3123 course page</a>
+  <h1>Serial (UART): One Character, Bit by Bit</h1>
+  <p class="sub">Watch Serial.print() send each character as a start bit, 8 data bits (least significant first) and a stop bit. Set the Serial Monitor to the wrong baud rate and see why you get garbage.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="An Arduino TX pin sends a serial frame to the USB-serial chip and the Serial Monitor, with the waveform of the frame, its bit labels and the receiver's sample points"></canvas>
+      <div class="legend"><span>0 V</span><span class="bar" id="vbar"></span><span>5 V</span></div>
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<table class="tbl" id="tbl"></table>
+
+    </section>
+  </div>
+  <aside>
+<section class="card"><h2>Text to send</h2>
+<input id="msg" value="Hi" maxlength="12" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--grid);background:var(--bg);color:var(--ink);font:14px ui-monospace,monospace">
+<p style="color:var(--dim);font-size:13px;margin:6px 0 0">The sketch runs <code>Serial.print(&quot;<span id="echo">Hi</span>&quot;);</code></p></section>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Describe a UART frame: idle HIGH, start bit LOW, 8 data bits least significant first, stop bit HIGH.</li>
+<li>Calculate the bit time and the character rate from the baud rate.</li>
+<li>Convert a character to ASCII and binary, and read it back off the waveform.</li>
+<li>Explain why the Serial Monitor must use the same baud rate as <code>Serial.begin()</code>.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>Bit time = 1 ÷ baud. At 9600 baud: 1 ÷ 9600 = 104 µs.<br>
+One character = 10 bits (start + 8 data + stop), so 9600 baud carries 960 characters per second.<br>
+The receiver waits for the falling edge of the start bit, then samples the middle of each bit.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>Only the TX line from the Arduino to the USB-serial chip is shown. Frames are shown one at a time, slowed right down: the time labels show the real times.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script>/* sim-core.js (inlined) */
+/* sim-core.js — shared helpers for Ravi's electronics & embedded-systems sims.
+ * Zero dependencies. Paste inside a <script> tag (self-contained pages) or load
+ * from /assets/js/sim-core.js on the GitHub Pages site.
+ * Everything lives on window.SimCore.
+ */
+(function () {
+  const SC = {};
+
+  /* ---------- theme ---------- */
+  SC.theme = {
+    bg: '#0f1420', panel: '#171e2e', grid: '#222b3f', ink: '#e6ebf5', dim: '#8a96ad',
+    wire: '#5b6680', accent: '#4cc9f0', warn: '#ffb703', good: '#80ed99', bad: '#ff5d73',
+    vLow: [214, 80, 55],   // HSL for 0 V  (blue)
+    vHigh: [355, 85, 60],  // HSL for Vmax (red)
+    font: '13px "Inter", system-ui, sans-serif', mono: '13px "JetBrains Mono", ui-monospace, monospace'
+  };
+
+  /* Voltage -> colour (blue = 0 V, red = Vmax). Students learn to "read" voltage by colour. */
+  SC.voltColor = function (v, vmax) {
+    const t = Math.max(0, Math.min(1, vmax ? v / vmax : 0));
+    const a = SC.theme.vLow, b = SC.theme.vHigh;
+    let dh = b[0] - a[0]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const h = (a[0] + dh * t + 360) % 360;
+    return `hsl(${h.toFixed(0)},${(a[1] + (b[1] - a[1]) * t).toFixed(0)}%,${(a[2] + (b[2] - a[2]) * t).toFixed(0)}%)`;
+  };
+
+  /* ---------- canvas ---------- */
+  /* Crisp, responsive canvas. Draw in CSS pixels; width follows its container,
+   * height = width / aspect (clamped). onResize(w,h) is called after each resize. */
+  SC.setupCanvas = function (canvas, aspect, onResize, minH = 220, maxH = 640) {
+    const ctx = canvas.getContext('2d');
+    const state = { ctx, w: 0, h: 0 };
+    function resize() {
+      const w = canvas.parentElement.clientWidth;
+      const a = typeof aspect === 'function' ? aspect(w) : aspect;
+      const h = Math.max(minH, Math.min(maxH, w / a));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      state.w = w; state.h = h;
+      onResize && onResize(w, h);
+    }
+    new ResizeObserver(resize).observe(canvas.parentElement);
+    resize();
+    return state;
+  };
+
+  /* ---------- animation loop ---------- */
+  /* step(dt) gets real seconds since last frame (capped so tab-switching doesn't explode physics). */
+  SC.loop = function (step) {
+    let last = performance.now(), running = true;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (running) step(dt); else step(0);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { pause() { running = false; }, play() { running = true; }, get running() { return running; } };
+  };
+
+  /* ---------- paths & current flow ---------- */
+  /* A polyline through which charge carriers move. pts = [[x,y],...] */
+  SC.Path = class {
+    constructor(pts) { this.set(pts); }
+    set(pts) {
+      this.pts = pts; this.seg = []; this.len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        this.seg.push(l); this.len += l;
+      }
+    }
+    at(s) { // point at arc-length s
+      s = ((s % this.len) + this.len) % this.len;
+      for (let i = 0; i < this.seg.length; i++) {
+        if (s <= this.seg[i]) {
+          const t = this.seg[i] ? s / this.seg[i] : 0, a = this.pts[i], b = this.pts[i + 1];
+          return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        s -= this.seg[i];
+      }
+      return this.pts[this.pts.length - 1];
+    }
+  };
+
+  /* Draw a wire segment coloured by its node voltage. */
+  SC.wire = function (ctx, pts, color, width = 4) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.restore();
+  };
+
+  /* Charge carriers along a Path. phase advances with current; spacing in px.
+   * mode 'electron' draws small blue-white dots, 'conventional' draws yellow arrows-ish dots. */
+  SC.carriers = function (ctx, path, phase, spacing = 22, mode = 'conventional', alpha = 1, skip = null) {
+    if (alpha <= 0.02) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, alpha);
+    ctx.fillStyle = mode === 'electron' ? '#cfe8ff' : SC.theme.warn;
+    const n = Math.max(1, Math.round(path.len / spacing)), sp = path.len / n; // even spacing, seamless wrap
+    for (let i = 0; i < n; i++) {
+      const p = path.at(i * sp + phase);
+      if (skip && skip(p)) continue; // e.g. hide carriers inside a capacitor gap or battery
+      ctx.beginPath(); ctx.arc(p[0], p[1], mode === 'electron' ? 2.6 : 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- components (all take endpoints so they slot into wires) ---------- */
+  function frame2(ctx, x1, y1, x2, y2) { // rotate so component lies along +x from (0,0) to (L,0)
+    const L = Math.hypot(x2 - x1, y2 - y1), a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(a); return L;
+  }
+
+  /* Resistor with a voltage gradient from va to vb (shows the drop across it). */
+  SC.resistor = function (ctx, x1, y1, x2, y2, colA, colB, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), body = Math.min(70, L * 0.6), s = (L - body) / 2;
+    const g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, colA); g.addColorStop(1, colB);
+    ctx.strokeStyle = g; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0);
+    const zig = 6, amp = 9;
+    for (let i = 1; i <= zig; i++) ctx.lineTo(s + body * (i - 0.5) / zig, i % 2 ? -amp : amp);
+    ctx.lineTo(s + body, 0); ctx.lineTo(L, 0); ctx.stroke();
+    if (label) { ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.fillText(label, L / 2, -18); }
+    ctx.restore();
+  };
+
+  /* Capacitor. frac = charge fraction 0..1 (draws +/- charges on plates). */
+  SC.capacitor = function (ctx, x1, y1, x2, y2, colA, colB, frac, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), gap = 10, m = L / 2, pw = 40;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - gap / 2, 0); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(m - gap / 2, -pw / 2); ctx.lineTo(m - gap / 2, pw / 2); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, -pw / 2); ctx.lineTo(m + gap / 2, pw / 2); ctx.stroke();
+    const n = Math.round(Math.abs(frac) * 6);
+    ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const y = -pw / 2 + 4 + i * (pw - 8) / 5;
+      ctx.fillStyle = frac > 0 ? SC.theme.bad : SC.theme.accent; ctx.fillText(frac > 0 ? '+' : '−', m - gap / 2 - 9, y);
+      ctx.fillStyle = frac > 0 ? SC.theme.accent : SC.theme.bad; ctx.fillText(frac > 0 ? '−' : '+', m + gap / 2 + 9, y);
+    }
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 34);
+  };
+
+  /* Battery: (x1,y1) is + terminal end, (x2,y2) is − terminal end. */
+  SC.battery = function (ctx, x1, y1, x2, y2, colP, colN, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colP; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - 6, 0); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.beginPath(); ctx.moveTo(m + 6, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.strokeStyle = colP; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(m - 6, -22); ctx.lineTo(m - 6, 22); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(m + 6, -12); ctx.lineTo(m + 6, 12); ctx.stroke();
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 36);
+  };
+
+  /* LED from anode (x1,y1) to cathode (x2,y2). glow 0..1 */
+  SC.led = function (ctx, x1, y1, x2, y2, colA, colK, glow, hue = 0) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2, s = 13;
+    if (glow > 0.01) {
+      const g = ctx.createRadialGradient(m, 0, 2, m, 0, 46);
+      g.addColorStop(0, `hsla(${hue},100%,65%,${0.9 * glow})`); g.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m, 0, 46, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - s, 0); ctx.stroke();
+    ctx.strokeStyle = colK; ctx.beginPath(); ctx.moveTo(m + s, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.fillStyle = glow > 0.01 ? `hsl(${hue},${40 + 60 * glow}%,${22 + 48 * glow}%)` : '#3a3f4d';
+    ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - s, -s); ctx.lineTo(m + s, 0); ctx.lineTo(m - s, s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + s, -s); ctx.lineTo(m + s, s); ctx.stroke();
+    ctx.restore();
+  };
+
+  /* SPDT/SPST switch blade from pivot to target point. */
+  SC.switchBlade = function (ctx, px, py, tx, ty, color) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = SC.theme.ink; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill(); ctx.restore();
+  };
+  SC.terminal = function (ctx, x, y) {
+    ctx.save(); ctx.fillStyle = SC.theme.bg; ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  };
+  SC.ground = function (ctx, x, y) {
+    ctx.save(); ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    [[14, 0], [9, 5], [4, 10]].forEach(([w, d]) => { ctx.beginPath(); ctx.moveTo(x - w, y + d); ctx.lineTo(x + w, y + d); ctx.stroke(); });
+    ctx.restore();
+  };
+
+  function labelAt(ctx, x1, y1, x2, y2, text, off) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, mx + Math.sin(a) * off, my - Math.cos(a) * off); ctx.restore();
+  }
+  SC.text = function (ctx, x, y, s, opt = {}) {
+    ctx.save(); ctx.fillStyle = opt.color || SC.theme.ink; ctx.font = opt.font || SC.theme.font;
+    ctx.textAlign = opt.align || 'left'; ctx.textBaseline = opt.base || 'middle'; ctx.fillText(s, x, y); ctx.restore();
+  };
+
+  /* ---------- scope / strip chart ---------- */
+  /* traces: [{name, color, unit, max}] ; push(t, [v1, v2...]) ; draw(ctx, x, y, w, h, tWindow) */
+  SC.Scope = class {
+    constructor(traces, cap = 2000) { this.traces = traces; this.cap = cap; this.data = []; this.markers = []; }
+    clear() { this.data = []; this.markers = []; }
+    push(t, vals) { this.data.push([t, ...vals]); if (this.data.length > this.cap) this.data.shift(); }
+    mark(t, label) { this.markers.push([t, label]); }
+    draw(ctx, x, y, w, h, tWin) {
+      const T = SC.theme;
+      ctx.save(); ctx.fillStyle = T.panel; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1;
+      for (let i = 1; i < 10; i++) { ctx.beginPath(); ctx.moveTo(x + w * i / 10, y); ctx.lineTo(x + w * i / 10, y + h); ctx.stroke(); }
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
+      if (!this.data.length) { ctx.restore(); return; }
+      const tEnd = Math.max(tWin, this.data[this.data.length - 1][0]), t0 = tEnd - tWin;
+      const X = t => x + (t - t0) / tWin * w;
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      this.markers.forEach(([t, l]) => {
+        if (t < t0) return; ctx.strokeStyle = T.dim; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(X(t), y); ctx.lineTo(X(t), y + h); ctx.stroke(); ctx.setLineDash([]);
+        SC.text(ctx, X(t) + 4, y + 10, l, { color: T.dim, font: '11px system-ui' });
+      });
+      this.traces.forEach((tr, k) => {
+        ctx.strokeStyle = tr.color; ctx.lineWidth = 2; ctx.beginPath(); let started = false;
+        const min = tr.min || 0, rng = (tr.max - min) || 1;
+        for (const d of this.data) {
+          if (d[0] < t0) continue;
+          const py = y + h - (d[k + 1] - min) / rng * (h - 8) - 4;
+          started ? ctx.lineTo(X(d[0]), py) : (ctx.moveTo(X(d[0]), py), started = true);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+      this.traces.forEach((tr, k) => SC.text(ctx, x + 8 + k * 110, y + h + 14, '■ ' + tr.name, { color: tr.color, font: '12px system-ui' }));
+    }
+  };
+
+  /* ---------- DOM controls ---------- */
+  SC.slider = function (parent, o) {
+    const wrap = document.createElement('label'); wrap.className = 'sc-slider';
+    wrap.innerHTML = `<span class="sc-l">${o.label}</span><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${o.value}"><span class="sc-v"></span>`;
+    const inp = wrap.querySelector('input'), out = wrap.querySelector('.sc-v');
+    const fmt = o.format || (v => v + (o.unit ? ' ' + o.unit : ''));
+    const upd = () => { const v = parseFloat(inp.value); out.textContent = fmt(v); o.onInput && o.onInput(v); };
+    inp.addEventListener('input', upd); parent.appendChild(wrap); upd();
+    return inp;
+  };
+  SC.button = function (parent, text, onClick, cls = '') {
+    const b = document.createElement('button'); b.className = 'sc-btn ' + cls; b.textContent = text;
+    b.addEventListener('click', onClick); parent.appendChild(b); return b;
+  };
+  SC.fmt = function (v, unit, digits = 3) { // engineering prefix formatter
+    const a = Math.abs(v), p = [[1e-9, 'n'], [1e-6, 'µ'], [1e-3, 'm'], [1, ''], [1e3, 'k'], [1e6, 'M']];
+    let s = p[3]; for (const q of p) if (a >= q[0] * 0.9999) s = q;
+    if (a === 0) s = p[3];
+    let n = (v / s[0]).toPrecision(digits);
+    if (n.includes('.') && !n.includes('e')) n = n.replace(/0+$/, '').replace(/\.$/, ''); // strip only decimal zeros
+    return n + ' ' + s[1] + unit;
+  };
+
+  /* Standard CSS for controls (call once). */
+  SC.injectCSS = function () {
+    const T = SC.theme, st = document.createElement('style');
+    st.textContent = `
+      .sc-slider{display:grid;grid-template-columns:7.5em 1fr 6em;align-items:center;gap:.6em;margin:.35em 0;color:${T.ink};font:${T.font}}
+      .sc-slider input{width:100%;accent-color:${T.accent}} .sc-v{font:${T.mono};text-align:right;color:${T.accent}}
+      .sc-btn{background:${T.panel};color:${T.ink};border:1px solid ${T.grid};border-radius:8px;padding:.5em .9em;font:${T.font};cursor:pointer;margin:.2em}
+      .sc-btn:hover{border-color:${T.accent}} .sc-btn.on{background:${T.accent};color:#00131c;border-color:${T.accent}}`;
+    document.head.appendChild(st);
+  };
+
+  window.SimCore = SC;
+})();
+
+</script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const BAUDS = [300, 2400, 9600, 57600, 115200];
+const S = { tx: 9600, rx: 9600, text: 'Hi', i: 0, prog: 0, playing: true, out: '', slow: 1, done: false };
+const frameBits = ch => { const b = ch.charCodeAt(0) & 0xFF, bits = [0]; for (let k = 0; k < 8; k++) bits.push(b >> k & 1); bits.push(1); return bits; };
+function levelAt(bits, t, Tb) { const k = Math.floor(t / Tb); return t < 0 ? 1 : k < bits.length ? bits[k] : 1; }
+function decode(ch) { // receiver samples at (k + 1.5) bit-times of ITS baud after the start edge
+  const bits = frameBits(ch), Ttx = 1 / S.tx, Trx = 1 / S.rx, samples = []; let v = 0;
+  for (let k = 0; k < 8; k++) { const t = (k + 1.5) * Trx, l = levelAt(bits, t, Ttx); samples.push([t, l]); v |= l << k; }
+  const stopT = 9.5 * Trx, stop = levelAt(bits, stopT, Ttx); samples.push([stopT, stop]);
+  samples.unshift([0.5 * Trx, levelAt(bits, 0.5 * Trx, Ttx)]);
+  return { v, samples, stop };
+}
+const show = v => v >= 32 && v < 127 ? String.fromCharCode(v) : '�';
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const bPlay = SC.button(ctl, '⏸ Pause', () => { S.playing = !S.playing; bPlay.textContent = S.playing ? '⏸ Pause' : '▶ Play'; });
+SC.button(ctl, '⇪ Send again', () => restart());
+Kit.choice(ctl, 'Serial.begin', BAUDS.map(b => [b, String(b)]), S.tx, v => { S.tx = v; restart(); });
+Kit.choice(ctl, 'Monitor', BAUDS.map(b => [b, String(b)]), S.rx, v => { S.rx = v; restart(); });
+function restart() { S.i = 0; S.prog = 0; S.out = ''; S.done = false; S.playing = true; bPlay.textContent = '⏸ Pause'; }
+$('msg').addEventListener('input', e => { S.text = e.target.value || ' '; $('echo').textContent = e.target.value; restart(); });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.8 : 2.0, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, uno: [w * 0.02, h * 0.05, w * (tall ? 0.24 : 0.14), h * 0.2], u2: [w * (tall ? 0.38 : 0.43), h * 0.05, w * (tall ? 0.24 : 0.14), h * 0.2],
+    mon: [w * (tall ? 0.7 : 0.72), h * 0.03, w * (tall ? 0.28 : 0.26), h * 0.24], plot: [tall ? 30 : 50, h * 0.42, w - (tall ? 44 : 80), h * (tall ? 0.34 : 0.38)] };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  const ch = S.text[S.i];
+  if (S.playing && ch !== undefined && !S.done) {
+    S.prog += dt / 3.2;           // one frame in about 3 seconds
+    if (S.prog >= 1) { const d = decode(ch); S.out += show(d.v); S.prog = 0; S.i++; if (S.i >= S.text.length) { S.done = true; S.i = S.text.length - 1; S.prog = 1; } }
+  }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const ch = S.text[S.i] || ' ', bits = frameBits(ch), Ttx = 1 / S.tx, span = 11 * Ttx, tNow = S.prog * span - 0.5 * Ttx;
+  const lvl = levelAt(bits, tNow, Ttx);
+  // boxes and the TX wire
+  const [ux, uy, uw, uh] = L.uno, [vx, vy, vw, vh] = L.u2, [mx, my, mw, mh] = L.mon, wy = uy + uh / 2;
+  Kit.box(c, ux, uy, uw, uh, tall ? 'Uno' : 'Arduino Uno'); SC.text(c, ux + 7, uy + uh - 12, 'TX = D1', { color: T.dim, font: '11px system-ui' });
+  Kit.box(c, vx, vy, vw, vh, tall ? 'USB-serial' : 'USB-serial chip'); SC.text(c, vx + 7, vy + uh - 12, '→ USB', { color: T.dim, font: '11px system-ui' });
+  SC.wire(c, [[ux + uw, wy], [vx, wy]], col(lvl ? 5 : 0), 4);
+  SC.text(c, (ux + uw + vx) / 2, wy - 12, lvl ? 'HIGH' : 'LOW', { align: 'center', color: col(lvl ? 5 : 0), font: 'bold 11px system-ui' });
+  SC.wire(c, [[vx + vw, wy], [mx, wy]], '#6b7590', 3);
+  const mis = S.tx !== S.rx;
+  Kit.box(c, mx, my, mw, mh, tall ? 'Monitor' : 'Serial Monitor', { fill: '#0b0f18', stroke: mis ? T.bad : T.grid });
+  SC.text(c, mx + 7, my + 30, (S.out || '') + (S.done ? '' : '▏'), { color: mis ? T.bad : T.good, font: 'bold ' + Kit.mono(tall ? 13 : 16) });
+  SC.text(c, mx + 7, my + mh - 11, S.rx + ' baud', { color: mis ? T.bad : T.dim, font: '11px system-ui' });
+  // waveform of this frame
+  const [px, py, pw, ph] = L.plot, t0 = -0.5 * Ttx, X = t => px + (t - t0) / span * pw, Y = l => py + (l ? 0.15 : 0.85) * ph;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  SC.text(c, px, py - 26, `Character '${ch}' = ${ch.charCodeAt(0)} = 0b${(ch.charCodeAt(0) & 255).toString(2).padStart(8, '0')}`, { font: 'bold 13px system-ui' });
+  const labels = ['start', 'b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'stop'];
+  bits.forEach((b, k) => {
+    c.fillStyle = k === 0 ? 'rgba(255,93,115,.12)' : k === 9 ? 'rgba(128,237,153,.10)' : k % 2 ? 'rgba(76,201,240,.06)' : 'rgba(0,0,0,0)';
+    c.fillRect(X(k * Ttx), py, X((k + 1) * Ttx) - X(k * Ttx), ph);
+    SC.text(c, X((k + 0.5) * Ttx), py - 9, tall && k && k < 9 ? String(k - 1) : labels[k], { align: 'center', color: k === 0 ? T.bad : k === 9 ? T.good : T.dim, font: '10px system-ui' });
+    SC.text(c, X((k + 0.5) * Ttx), py + ph * 0.5, String(b), { align: 'center', color: '#3e4a66', font: 'bold ' + Kit.mono(tall ? 12 : 16) });
+  });
+  c.save(); c.beginPath(); c.rect(px, py, X(tNow) - px, ph); c.clip();
+  c.strokeStyle = T.accent; c.lineWidth = 3; c.beginPath(); c.moveTo(X(t0), Y(1)); let last = 1;
+  bits.concat([1]).forEach((b, k) => { const t = k * Ttx; c.lineTo(X(t), Y(last)); c.lineTo(X(t), Y(b)); last = b; });
+  c.lineTo(X(t0 + span), Y(1)); c.stroke(); c.restore();
+  // receiver sample points
+  const d = decode(ch);
+  d.samples.forEach(([t, l], k) => { if (t > tNow || X(t) > px + pw) return; c.fillStyle = mis ? T.bad : T.warn; c.beginPath(); c.arc(X(t), Y(l), 5, 0, 7); c.fill(); });
+  c.strokeStyle = T.warn; c.lineWidth = 1; c.beginPath(); c.moveTo(X(tNow), py); c.lineTo(X(tNow), py + ph); c.stroke();
+  // time axis in real units
+  const us = Ttx * 1e6;
+  for (let k = 0; k <= 10; k += tall ? 2 : 1) SC.text(c, X(k * Ttx), py + ph + 12, (k * us >= 1000 ? (k * us / 1000).toFixed(1) + ' ms' : Math.round(k * us) + ' µs'), { align: 'center', color: T.dim, font: '10px system-ui' });
+  SC.text(c, px, py + ph + 30, `${mis ? 'Monitor samples at ' + S.rx + ' baud' : 'Dots: where the receiver samples each bit (the middle)'}`, { color: mis ? T.bad : T.warn, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const ch = S.text[S.i] || ' ', v = ch.charCodeAt(0) & 255, Tb = 1 / S.tx, d = decode(ch);
+  Kit.readouts([['Baud', S.tx], ['Bit time', SC.fmt(Tb, 's')], ['Frame', SC.fmt(10 * Tb, 's')], ['Chars/s', Math.round(S.tx / 10)], ['ASCII', v + ' = 0x' + v.toString(16).toUpperCase()], ['Received', S.tx === S.rx ? `'${ch}'` : show(d.v) + ' (' + d.v + ')']]);
+  const lsb = Array.from({ length: 8 }, (_, k) => v >> k & 1).join(' ');
+  let t;
+  if (S.tx !== S.rx) t = `<b>Baud mismatch.</b> The sketch sends at ${S.tx} baud but the Serial Monitor listens at ${S.rx}. Its bit timing is ${S.rx > S.tx ? 'too short' : 'too long'}, so its sample dots land in the wrong bits and it reads <b>${d.v}</b> ('${show(d.v)}') instead of ${v} ('${ch}')${d.stop ? '' : ', and the stop bit is wrong (a framing error)'}. Set both to the same baud.`;
+  else if (S.prog < 0.12 && !S.done) t = '<b>Idle.</b> When nothing is being sent, the TX line rests HIGH (5 V).';
+  else if (S.prog < 0.2 && !S.done) t = '<b>Start bit.</b> The line drops LOW for one bit time. This falling edge tells the receiver "a character is starting" and starts its clock.';
+  else if (S.prog < 0.86 && !S.done) t = `<b>Data bits, least significant first.</b> '${ch}' is ${v} = 0b${v.toString(2).padStart(8, '0')}, but the bits go out in the order b0 → b7: <code>${lsb}</code>. Each lasts ${SC.fmt(Tb, 's')} at ${S.tx} baud.`;
+  else t = `<b>Stop bit.</b> The line goes back HIGH for one bit, so the next start bit can be seen. The receiver put the 8 sampled bits together and printed '${ch}'. The whole frame took 10 × ${SC.fmt(Tb, 's')} = ${SC.fmt(10 * Tb, 's')}.`;
+  Kit.explain(t);
+  Kit.table($('tbl'), ['Char', 'ASCII', 'Binary (b7…b0)', 'Sent (b0 first)'],
+    Array.from(S.text).map(c2 => { const x = c2.charCodeAt(0) & 255; return [`'${c2}'`, x, x.toString(2).padStart(8, '0'), Array.from({ length: 8 }, (_, k) => x >> k & 1).join('')]; }), S.i);
+}
+
+</script>
+</body>
+</html>
