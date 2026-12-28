@@ -36,7 +36,7 @@
   }
   function animBlock(l) {
     return (l.animations || []).map((id) => anims[id]).filter((a) => a && !a.hidden)
-      .map((a) => `<a class="anim" href="${enc(a.href)}">Try the animation: ${esc(a.title)}</a>`).join("<br>");
+      .map((a) => `<a class="anim" href="${enc(a.href)}">▶ Animation: ${esc(a.title)}</a>`).join("<br>");
   }
   function lessonRow(l) {
     const files = l.files.map((f) => `<li><a class="${kindClass[f.kind] || ""}" href="${enc(f.href)}" target="_blank" rel="noopener">${esc(f.kind)} <span class="size">PDF, ${f.kb < 1024 ? f.kb + " KB" : (f.kb / 1024).toFixed(1) + " MB"}</span></a></li>`).join("");

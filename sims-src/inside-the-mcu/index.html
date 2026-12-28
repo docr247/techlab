@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside the Microcontroller: From Code to Pin | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Follow an Arduino blink sketch from C code to machine code in flash, through fetch, decode and execute inside the ATmega328P, out to pin D13 and the LED.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:14px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;cursor:pointer}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 10px;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:240px;height:8px;border-radius:4px}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px}
+  .codes{display:grid;grid-template-columns:1fr;gap:10px}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,"JetBrains Mono",monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  pre.code .ln.new{animation:pop .5s}
+  @keyframes pop{from{background:rgba(255,183,3,.35)}to{background:transparent}}
+  @media (prefers-reduced-motion:reduce){pre.code .ln.new{animation:none}}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.hx{color:var(--warn)}.ad{color:#6b7a99}
+  .row{display:flex;flex-wrap:wrap;gap:2px;margin-top:10px;align-items:center}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  table.regs{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace;margin-top:8px}
+  table.regs th{color:var(--dim);font-weight:400;font-size:10.5px}
+  table.regs td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.b5{outline:1px dashed var(--warn);outline-offset:1px}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:6.5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px;color:var(--ink)}
+  .info b{color:var(--accent)}
+  .stages{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  .stages td{padding:4px 6px;border-top:1px solid var(--grid);vertical-align:top} .stages tr.cur td{background:rgba(255,183,3,.14)}
+  .stages td:first-child{color:var(--warn);white-space:nowrap}
+  details{margin-top:10px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <a href="../../#l1" style="color:var(--accent);font-size:13px;text-decoration:none">← MTE 3123 course page</a>
+  <h1>Inside the Microcontroller: From Code to Pin</h1>
+  <p class="sub">Follow a blink sketch from C code to machine code in flash, then through fetch, decode and execute inside the ATmega328P, out to pin D13 and the LED.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="Block diagram of the ATmega328P on an Arduino Uno: laptop, USB-serial chip, crystal, flash, CPU with PC, IR, decoder and ALU, SRAM, EEPROM, timers, ADC, USART and I/O ports, with the program bus and data bus, driving an LED on pin D13"></canvas>
+      <div class="legend"><span>0 V</span><span class="bar" id="vbar"></span><span>5 V</span><span style="margin-left:auto">Tap any block to learn what it does</span></div>
+      <div class="row" id="ctl" style="padding:0 10px 10px;margin-top:0"></div>
+    </section>
+    <section class="card" style="margin-top:12px">
+      <p class="explain" id="explain"></p>
+      <p class="info" id="info"></p>
+      <table class="stages" id="stages"></table>
+    </section>
+  </div>
+  <aside>
+    <section class="card">
+      <h2>Your sketch and what it becomes</h2>
+      <div class="codes">
+        <pre class="code" id="csrc"></pre>
+        <pre class="code" id="msrc"></pre>
+      </div>
+    </section>
+    <section class="card" style="margin-top:12px"><div class="readouts" id="readouts"></div>
+      <table class="regs" id="regs"></table>
+    </section>
+    <section class="card" style="margin-top:12px">
+      <details open><summary>Learning objectives</summary><ul>
+        <li>Name the main blocks of the ATmega328P (CPU, flash, SRAM, EEPROM, timers, ADC, USART, I/O ports) and say what each one does.</li>
+        <li>Trace a sketch from C code to 16-bit machine code stored in flash.</li>
+        <li>Describe the fetch, decode and execute cycle, and the jobs of the program counter and instruction register.</li>
+        <li>Explain why program memory and data memory use separate buses (Harvard architecture).</li>
+      </ul></details>
+      <details><summary>Key numbers</summary>
+        <p>Clock: 16 MHz, so one cycle = 1 ÷ 16,000,000 = 62.5 ns.<br>
+        <code>delay(1000)</code> ≈ 16,000,000 cycles.<br>
+        Flash 32 KB (512 bytes used by the bootloader) · SRAM 2 KB · EEPROM 1 KB.<br>
+        Every AVR instruction word is 16 bits. Most take 1–2 cycles.</p>
+      </details>
+      <details><summary>What this sim simplifies</summary>
+        <p>Arduino's <code>pinMode()</code> and <code>digitalWrite()</code> run about 20–50 instructions to look up the pin before they write the register bit. Here each one is shown as the single instruction that does the job. The real <code>delay()</code> is a loop that watches Timer 0's millisecond counter; here it is shown as one step. A real AVR also fetches the next instruction while it executes the current one (a 2-stage pipeline); the sim shows the stages one at a time.</p>
+      </details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims · ATmega328P datasheet §6 AVR CPU Core, §7 AVR Memories · AVR Instruction Set Manual (SBI, CBI, RCALL, RJMP, RET)</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+const VCC = 5, VF = 1.9, RLED = 220, F_CPU = 16e6, RAMEND = 0x08FF;
+const col = v => SC.voltColor(v, VCC);
+document.getElementById('vbar').style.background = `linear-gradient(90deg,${[0, 1, 2, 3, 4, 5].map(v => col(v)).join(',')})`;
+
+/* ---------- 1. state ---------- */
+const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0');
+// The program in flash (word addresses). Encodings from the AVR Instruction Set Manual.
+const PROG = [
+  { asm: 'sbi 0x04, 5', hex: 0x9A25, cyc: 2, c: 1, from: 'pinMode(13, OUTPUT)',
+    f: ['10011010', '00100', '101'], d: 'SBI = set a bit in an I/O register · 00100 = I/O address 0x04 = <b>DDRB</b> · 101 = bit 5' },
+  { asm: 'sbi 0x05, 5', hex: 0x9A2D, cyc: 2, c: 4, from: 'digitalWrite(13, HIGH)',
+    f: ['10011010', '00101', '101'], d: 'SBI = set a bit in an I/O register · 00101 = I/O address 0x05 = <b>PORTB</b> · 101 = bit 5' },
+  { asm: 'rcall delay', hex: 0xD003, cyc: 3, c: 5, from: 'delay(1000)', call: 3,
+    f: ['1101', '000000000011'], d: 'RCALL = relative call · k = +3, so go to word 2 + 1 + 3 = <b>6</b> (the delay routine)' },
+  { asm: 'cbi 0x05, 5', hex: 0x982D, cyc: 2, c: 6, from: 'digitalWrite(13, LOW)',
+    f: ['10011000', '00101', '101'], d: 'CBI = clear a bit in an I/O register · 00101 = <b>PORTB</b> · 101 = bit 5' },
+  { asm: 'rcall delay', hex: 0xD001, cyc: 3, c: 7, from: 'delay(1000)', call: 5,
+    f: ['1101', '000000000001'], d: 'RCALL = relative call · k = +1, so go to word 4 + 1 + 1 = <b>6</b>' },
+  { asm: 'rjmp loop', hex: 0xCFFB, cyc: 2, c: 8, from: 'end of loop()',
+    f: ['1100', '111111111011'], d: 'RJMP = relative jump · k = 111111111011 = −5 in two\'s complement, so go to word 5 + 1 − 5 = <b>1</b>' },
+  { asm: 'delay: loop…', hex: null, cyc: 16e6, c: -1, from: 'delay routine',
+    f: null, d: 'This word stands for the whole delay routine: a short loop that repeats until 1000 ms have passed. The sim treats the loop as one step.' },
+  { asm: 'ret', hex: 0x9508, cyc: 4, c: -1, from: 'end of delay',
+    f: ['1001010100001000'], d: 'RET = return from a subroutine. The return address comes off the stack.' }
+];
+const S = {
+  up: 'none',      // none | compile | upload | done
+  shown: 0, sent: 0, filled: 0, upT: 0,
+  pc: 0, ir: null, ph: null, cur: -1, caller: -1,
+  sp: RAMEND, stack: [], DDRB: 0, PORTB: 0,
+  cycles: 0, delayP: 0, inDelay: false,
+  running: false, speed: 'teach', wait: 0,
+  pulses: [], clk: 0, phase: 0, sel: null, text: null
+};
+
+/* ---------- 2. DOM: sketch, machine code, controls ---------- */
+const CSRC = [
+  '<span class="kw">void</span> <span class="fn">setup</span>() {',
+  '  <span class="fn">pinMode</span>(<span class="num">13</span>, OUTPUT);',
+  '}',
+  '<span class="kw">void</span> <span class="fn">loop</span>() {',
+  '  <span class="fn">digitalWrite</span>(<span class="num">13</span>, HIGH);',
+  '  <span class="fn">delay</span>(<span class="num">1000</span>);',
+  '  <span class="fn">digitalWrite</span>(<span class="num">13</span>, LOW);',
+  '  <span class="fn">delay</span>(<span class="num">1000</span>);',
+  '}'
+];
+const csrc = document.getElementById('csrc'), msrc = document.getElementById('msrc');
+csrc.innerHTML = CSRC.map((l, i) => `<span class="ln" data-i="${i}"><span class="no">${i + 1}</span>${l}</span>`).join('');
+function renderMachine() {
+  if (!S.shown) { msrc.innerHTML = '<span class="ln cm">// machine code appears here\n// after you compile</span>'; return; }
+  msrc.innerHTML = PROG.slice(0, S.shown).map((p, i) =>
+    `<span class="ln${i === S.cur ? ' cur' : ''}${i === S.shown - 1 && S.up === 'compile' ? ' new' : ''}" data-w="${i}"><span class="ad">${hex4(i * 2)}</span> <span class="hx">${p.hex === null ? '····' : hex4(p.hex)}</span> ${p.asm}</span>`).join('');
+}
+const ctl = document.getElementById('ctl');
+const bUp = SC.button(ctl, '⇪ Compile & upload', () => startUpload());
+const bStep = SC.button(ctl, '⏭ Step', () => { stopRun(); advance(); });
+const bRun = SC.button(ctl, '▶ Run', () => { S.running = !S.running; bRun.textContent = S.running ? '⏸ Pause' : '▶ Run'; S.wait = 0; });
+const bSpeed = SC.button(ctl, 'Speed: teaching', () => {
+  S.speed = S.speed === 'teach' ? 'real' : 'teach';
+  bSpeed.textContent = 'Speed: ' + (S.speed === 'teach' ? 'teaching' : 'real-time');
+  if (S.speed === 'real') S.pulses.forEach(p => p.t = p.dur);
+});
+SC.button(ctl, '⟲ Reset', () => resetAll());
+function stopRun() { S.running = false; bRun.textContent = '▶ Run'; }
+function setButtons() { const ok = S.up === 'done'; bStep.disabled = bRun.disabled = !ok; bUp.disabled = S.up === 'compile' || S.up === 'upload'; }
+
+/* ---------- 3. layout (fractions of the canvas) ---------- */
+const WIDE = {
+  laptop: [.01, .05, .13, .25], u2: [.01, .31, .13, .45], xtal: [.01, .60, .13, .76],
+  chip: [.16, .03, .845, .95], flash: [.19, .10, .35, .66], cpu: [.41, .08, .62, .50],
+  sram: [.665, .08, .82, .27], eeprom: [.665, .31, .82, .50],
+  timers: [.41, .66, .505, .84], adc: [.515, .66, .61, .84], usart: [.62, .66, .715, .84], io: [.725, .66, .82, .84],
+  bus: [[[.62, .30], [.64, .30]], [[.64, .175], [.64, .58]], [[.64, .175], [.665, .175]], [[.64, .405], [.665, .405]],
+        [[.4575, .58], [.7725, .58]], [[.4575, .58], [.4575, .66]], [[.5625, .58], [.5625, .66]], [[.6675, .58], [.6675, .66]], [[.7725, .58], [.7725, .66]]],
+  toIO: [[.62, .30], [.64, .30], [.64, .58], [.7725, .58], [.7725, .66]],
+  toSRAM: [[.62, .30], [.64, .30], [.64, .175], [.665, .175]],
+  serial: [[.07, .25], [.07, .31], [.07, .45], [.07, .50], [.15, .50], [.15, .90], [.6675, .90], [.6675, .66], [.6675, .58], [.64, .58], [.64, .30], [.62, .30]],
+  usb: [[.07, .25], [.07, .31]],
+  wire2: [[.07, .45], [.07, .50], [.15, .50], [.15, .90], [.6675, .90], [.6675, .84]],
+  clock: [[.13, .68], [.385, .68], [.385, .44], [.41, .44]],
+  pad: [.845, .75], led: { x: .93, rT: .77, rB: .835, lT: .855, lB: .915, g: .94 }
+};
+const TALL = {
+  laptop: [.02, .01, .30, .085], u2: [.34, .01, .62, .085], xtal: [.66, .01, .82, .085],
+  chip: [.02, .115, .845, .985], flash: [.05, .16, .40, .62], cpu: [.48, .16, .81, .40],
+  sram: [.48, .44, .81, .525], eeprom: [.48, .555, .81, .64],
+  timers: [.05, .72, .225, .84], adc: [.245, .72, .42, .84], usart: [.44, .72, .615, .84], io: [.635, .72, .81, .84],
+  bus: [[[.48, .36], [.45, .36]], [[.45, .36], [.45, .68]], [[.45, .4825], [.48, .4825]], [[.45, .5975], [.48, .5975]],
+        [[.1375, .68], [.7225, .68]], [[.1375, .68], [.1375, .72]], [[.3325, .68], [.3325, .72]], [[.5275, .68], [.5275, .72]], [[.7225, .68], [.7225, .72]]],
+  toIO: [[.48, .36], [.45, .36], [.45, .68], [.7225, .68], [.7225, .72]],
+  toSRAM: [[.48, .36], [.45, .36], [.45, .4825], [.48, .4825]],
+  serial: [[.30, .0475], [.34, .0475], [.62, .0475], [.64, .0475], [.64, .10], [.012, .10], [.012, .91], [.5275, .91], [.5275, .72], [.5275, .68], [.45, .68], [.45, .36], [.48, .36]],
+  usb: [[.30, .0475], [.34, .0475]],
+  wire2: [[.62, .0475], [.64, .0475], [.64, .10], [.012, .10], [.012, .91], [.5275, .91], [.5275, .84]],
+  clock: [[.74, .085], [.74, .16]],
+  pad: [.845, .78], led: { x: .915, rT: .80, rB: .86, lT: .875, lB: .935, g: .955 }
+};
+let L = {};
+const view = SC.setupCanvas(document.getElementById('cv'), w => w < 600 ? 0.6 : 1.5, (w, h) => {
+  const F = w < 600 ? TALL : WIDE, P = ([x, y]) => [x * w, y * h], R = ([a, b, c, d]) => [a * w, b * h, (c - a) * w, (d - b) * h];
+  L = { w, h, cp: w < 600 };
+  for (const k of ['laptop', 'u2', 'xtal', 'chip', 'flash', 'cpu', 'sram', 'eeprom', 'timers', 'adc', 'usart', 'io']) L[k] = R(F[k]);
+  L.bus = F.bus.map(s => s.map(P)); L.toIO = F.toIO.map(P); L.toSRAM = F.toSRAM.map(P);
+  L.usb = F.usb.map(P); L.wire2 = F.wire2.map(P); L.clock = F.clock.map(P); L.pad = P(F.pad);
+  L.led = { x: F.led.x * w, rT: F.led.rT * h, rB: F.led.rB * h, lT: F.led.lT * h, lB: F.led.lB * h, g: F.led.g * h };
+  // CPU interior: IR | PC on top, decoder | ALU below
+  const [x, y, cw, ch] = L.cpu, top = L.cp ? 20 : 24, g = 6, iw = (cw - 3 * g) / 2, ih = (ch - top - 3 * g) / 2;
+  L.ir = [x + g, y + top + g, iw, ih]; L.pcb = [x + 2 * g + iw, y + top + g, iw, ih];
+  L.dec = [x + g, y + top + 2 * g + ih, iw, ih]; L.alu = [x + 2 * g + iw, y + top + 2 * g + ih, iw, ih];
+  L.busY = L.ir[1] + ih / 2;
+  // flash rows
+  const [fx, fy, fw, fh] = L.flash, head = L.cp ? 30 : 36;
+  L.rowH = (fh - head - 6) / 10; L.rowY = i => fy + head + L.rowH * (i + 0.5);
+  L.prog = [[fx + fw, L.busY], [x, L.busY]];
+  L.serial = F.serial.map(P).concat([[x + 4, L.busY], [x, L.busY], [fx + fw, L.busY]]);
+  const pad = L.pad;
+  L.ledPath = new SC.Path([[L.io[0] + L.io[2], pad[1]], [pad[0], pad[1]], [L.led.x, pad[1]], [L.led.x, L.led.g]]);
+});
+
+/* ---------- 4. step: upload, fetch, decode, execute ---------- */
+const fast = () => S.speed === 'real';
+function pulse(pts, text, color, dur, onDone) {
+  if (fast()) { onDone && onDone(); return; }
+  S.pulses.push({ path: new SC.Path(pts), text, color, dur, t: 0, onDone });
+}
+function startUpload() {
+  stopRun(); softReset(); S.up = 'compile'; S.shown = 0; S.sent = 0; S.filled = 0; S.upT = 0;
+  S.text = 'compile'; setButtons(); renderAll();
+}
+function uploadTick(dt) {
+  S.upT += dt;
+  const gap = fast() ? 0.02 : 0.45;
+  if (S.up === 'compile' && S.upT > gap) {
+    S.upT = 0; S.shown++; renderMachine();
+    if (S.shown === PROG.length) { S.up = 'upload'; S.text = 'upload'; renderAll(); }
+  } else if (S.up === 'upload' && S.sent < PROG.length && S.upT > gap * 0.8) {
+    S.upT = 0; const i = S.sent++;
+    const pts = L.serial.concat([[L.flash[0] + L.flash[2], L.rowY(i)], [L.flash[0] + L.flash[2] - 8, L.rowY(i)]]);
+    pulse(pts, PROG[i].hex === null ? '··' : hex2(PROG[i].hex & 0xFF), T.warn, 2.2, () => {
+      S.filled++;
+      if (S.filled === PROG.length) { S.up = 'done'; softReset(); S.text = 'ready'; setButtons(); renderAll(); }
+    });
+  }
+}
+function softReset() {
+  Object.assign(S, { pc: 0, ir: null, ph: null, cur: -1, caller: -1, sp: RAMEND, stack: [], DDRB: 0, PORTB: 0, cycles: 0, delayP: 0, inDelay: false, wait: 0 });
+}
+function resetAll() {
+  stopRun(); S.pulses = []; S.up = 'none'; S.shown = 0; S.sent = 0; S.filled = 0; softReset(); S.text = null; setButtons(); renderMachine(); renderAll();
+}
+function busy() { return S.pulses.length > 0 || S.inDelay; }
+
+function advance() {
+  if (S.up !== 'done') return;
+  if (busy()) { S.pulses.forEach(p => p.t = p.dur); finishPulses(); if (S.inDelay) endDelay(); }
+  if (S.ph === null || S.ph === 'execute') fetch();
+  else if (S.ph === 'fetch') { S.ph = 'decode'; S.text = 'decode'; }
+  else if (S.ph === 'decode') execute();
+  S.wait = fast() ? 0 : (S.ph === 'execute' ? 1.3 : 1.0);
+  renderAll();
+}
+function fetch() {
+  const w = S.pc, p = PROG[w];
+  S.ph = 'fetch'; S.cur = w; S.ir = null; S.text = 'fetch';
+  if (p.c >= 0) S.caller = -1;
+  pulse([[L.flash[0] + L.flash[2] - 8, L.rowY(w)], [L.flash[0] + L.flash[2], L.rowY(w)], [L.flash[0] + L.flash[2], L.busY], [L.ir[0] + 10, L.busY]],
+    p.hex === null ? 'loop' : hex4(p.hex), T.accent, 0.9, () => { S.ir = w; renderReadouts(); });
+  if (fast()) S.ir = w;
+  S.pc = w + 1;
+}
+function execute() {
+  const w = S.cur, p = PROG[w]; S.ph = 'execute'; S.text = 'execute';
+  const wr = (reg, set) => {
+    pulse(L.toIO, (set ? 'set ' : 'clear ') + reg + '5', T.warn, 0.9, () => {
+      if (set) S[reg] |= 32; else S[reg] &= ~32; renderReadouts(); renderRegs();
+    });
+  };
+  if (w === 0) wr('DDRB', true);
+  else if (w === 1) wr('PORTB', true);
+  else if (w === 3) wr('PORTB', false);
+  else if (p.call) {
+    S.caller = p.c; const ret = p.call;
+    pulse(L.toSRAM, 'push ' + hex2(ret), T.warn, 0.9, () => { S.stack = [0x00, ret]; renderReadouts(); });
+    if (fast()) S.stack = [0x00, ret];
+    S.sp = RAMEND - 2; S.pc = 6;
+  } else if (w === 5) { S.pc = 1; }
+  else if (w === 6) { S.inDelay = true; S.delayP = 0; S.delayBase = S.cycles; return; }
+  else if (w === 7) {
+    const ret = S.stack[1];
+    pulse(L.toSRAM.slice().reverse(), 'pop ' + hex2(ret), T.warn, 0.9, null);
+    S.stack = []; S.sp = RAMEND; S.pc = ret;
+  }
+  S.cycles += p.cyc;
+}
+function endDelay() { S.inDelay = false; S.delayP = 1; S.cycles = S.delayBase + 16e6; renderReadouts(); }
+function finishPulses() { const ps = S.pulses; S.pulses = []; ps.forEach(p => p.onDone && p.onDone()); }
+
+SC.loop(dt => {
+  if (S.up === 'compile' || S.up === 'upload') uploadTick(dt);
+  // pulses
+  S.pulses.forEach(p => p.t += dt);
+  const done = S.pulses.filter(p => p.t >= p.dur); S.pulses = S.pulses.filter(p => p.t < p.dur);
+  done.forEach(p => p.onDone && p.onDone());
+  // the delay routine burns 16,000,000 cycles (1 s real time, 2.4 s in teaching speed)
+  if (S.inDelay && dt > 0) {
+    S.delayP += dt / (fast() ? 1 : 2.4);
+    S.cycles = S.delayBase + Math.min(1, S.delayP) * 16e6;
+    if (S.delayP >= 1) endDelay();
+    renderReadouts();
+  }
+  if (S.running && dt > 0 && !busy()) { S.wait -= dt; if (S.wait <= 0) advance(); }
+  S.clk += dt * (S.inDelay ? 9 : 2);
+  const on = pinV() > VF;
+  S.phase += on ? 180 * dt : 0;
+  draw();
+});
+
+/* ---------- 5. draw ---------- */
+function pinV() { return (S.DDRB & 32) ? ((S.PORTB & 32) ? VCC : 0) : 0; }
+function activeBlocks() {
+  const a = new Set();
+  if (S.up === 'compile') a.add('laptop');
+  if (S.up === 'upload') { a.add('u2'); a.add('usart'); a.add('flash'); }
+  if (S.ph === 'fetch') { a.add('flash'); a.add('ir'); a.add('pcb'); }
+  if (S.ph === 'decode') { a.add('dec'); a.add('ir'); }
+  if (S.ph === 'execute') {
+    const w = S.cur;
+    if (w === 0 || w === 1 || w === 3) { a.add('io'); a.add('alu'); }
+    if (w === 2 || w === 4 || w === 7) { a.add('sram'); a.add('pcb'); }
+    if (w === 5) a.add('pcb');
+    if (w === 6) { a.add('xtal'); a.add('alu'); }
+  }
+  return a;
+}
+function blk(c, r, title, sub, id, act) {
+  const [x, y, w, h] = r, sel = S.sel === id || (S.sel === 'cpu' && ['ir', 'pcb', 'dec', 'alu'].includes(id) && false);
+  c.save();
+  c.fillStyle = act ? '#2a2a1c' : T.panel; c.strokeStyle = act ? T.warn : sel ? T.accent : T.grid; c.lineWidth = act || sel ? 2.5 : 1.5;
+  if (act) { c.shadowColor = T.warn; c.shadowBlur = 12; }
+  c.beginPath(); c.roundRect(x, y, w, h, 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+  SC.text(c, x + 6, y + (L.cp ? 10 : 12), title, { font: L.cp ? 'bold 10px system-ui' : 'bold 12px system-ui' });
+  if (sub && !L.cp && h > 40) SC.text(c, x + 6, y + 27, sub, { color: T.dim, font: '11px system-ui' });
+  else if (sub && L.cp && h > 34) SC.text(c, x + 6, y + 23, sub, { color: T.dim, font: '9px system-ui' });
+}
+function draw() {
+  const c = view.ctx, { w, h, cp } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const A = activeBlocks(), mono = s => `${s}px ui-monospace, monospace`;
+  const xf = r => r[0] + r[2], yf = r => r[1] + r[3];
+
+  // chip outline
+  const ch = L.chip;
+  c.save(); c.strokeStyle = S.sel === 'chip' ? T.accent : '#39445e'; c.lineWidth = 2; c.setLineDash([7, 5]);
+  c.beginPath(); c.roundRect(ch[0], ch[1], ch[2], ch[3], 10); c.stroke(); c.restore();
+  SC.text(c, ch[0] + 8, ch[1] + (cp ? 9 : 11), 'ATmega328P', { color: T.dim, font: cp ? 'bold 10px system-ui' : 'bold 12px system-ui' });
+
+  // wires outside the chip: USB, serial line, clock
+  SC.wire(c, L.usb, '#6b7590', 3); SC.wire(c, L.wire2, '#6b7590', 2);
+  if (!cp) SC.text(c, L.usb[0][0] + 6, (L.usb[0][1] + L.usb[1][1]) / 2, 'USB', { color: T.dim, font: '10px system-ui' });
+  SC.text(c, L.wire2[L.wire2.length - 2][0] + 5, L.wire2[L.wire2.length - 2][1] - 7, cp ? 'serial' : 'serial (UART)', { color: T.dim, font: '10px system-ui' });
+  SC.wire(c, L.clock, A.has('xtal') ? T.warn : '#4a5570', 2);
+
+  // buses
+  L.bus.forEach(s => SC.wire(c, s, '#5d4a7a', 5));
+  SC.wire(c, L.prog, T.accent, 5);
+  const pb = L.prog;
+  SC.text(c, (pb[0][0] + pb[1][0]) / 2, pb[0][1] - (cp ? 9 : 12), cp ? 'prog' : 'program', { align: 'center', color: T.accent, font: '10px system-ui' });
+  if (!cp) SC.text(c, (pb[0][0] + pb[1][0]) / 2, pb[0][1] + 12, 'bus', { align: 'center', color: T.accent, font: '10px system-ui' });
+  const db = L.bus[4];
+  SC.text(c, db[0][0] + (cp ? 2 : 4), db[0][1] - 8, 'data bus', { color: '#a68bd1', font: '10px system-ui' });
+
+  // outside blocks
+  blk(c, L.laptop, cp ? 'Laptop' : 'Your laptop', 'Arduino IDE', 'laptop', A.has('laptop'));
+  if (S.up === 'compile') SC.text(c, L.laptop[0] + 6, yf(L.laptop) - 9, 'compiling…', { color: T.warn, font: '10px system-ui' });
+  blk(c, L.u2, cp ? 'USB-serial' : 'USB-serial chip', cp ? '' : 'ATmega16U2', 'u2', A.has('u2'));
+  blk(c, L.xtal, cp ? '16 MHz' : 'Crystal', cp ? '' : '16 MHz', 'xtal', A.has('xtal'));
+  // clock wave in the crystal box
+  { const [x, y, bw, bh] = L.xtal, y0 = y + bh - 8, amp = Math.min(8, bh * 0.18), n = cp ? 4 : 5, pw = (bw - 12) / n;
+    c.save(); c.strokeStyle = A.has('xtal') ? T.warn : T.accent; c.lineWidth = 1.5; c.beginPath();
+    const off = (S.clk % 1) * pw;
+    for (let i = -1; i <= n; i++) { const x0 = x + 6 + i * pw + off;
+      c.moveTo(Math.max(x + 6, x0), y0); c.lineTo(Math.max(x + 6, Math.min(x + bw - 6, x0 + pw / 2)), y0);
+      if (x0 + pw / 2 > x + 6 && x0 + pw / 2 < x + bw - 6) { c.moveTo(x0 + pw / 2, y0); c.lineTo(x0 + pw / 2, y0 - amp); }
+      const a = Math.max(x + 6, x0 + pw / 2), b = Math.min(x + bw - 6, x0 + pw);
+      if (b > a) { c.moveTo(a, y0 - amp); c.lineTo(b, y0 - amp); }
+      if (x0 + pw > x + 6 && x0 + pw < x + bw - 6) { c.moveTo(x0 + pw, y0 - amp); c.lineTo(x0 + pw, y0); } }
+    c.stroke(); c.restore(); }
+
+  // flash
+  blk(c, L.flash, cp ? 'Flash 32 KB' : 'Flash · 32 KB', cp ? 'program memory' : 'program memory', 'flash', A.has('flash'));
+  { const [fx, fy, fw] = L.flash, rh = L.rowH;
+    for (let i = 0; i < 10; i++) {
+      const y = L.rowY(i), isP = i < PROG.length, filled = isP && i < S.filled, cur = isP && i === S.cur && S.up === 'done';
+      if (cur) { c.save(); c.fillStyle = 'rgba(76,201,240,.18)'; c.fillRect(fx + 3, y - rh / 2 + 1, fw - 6, rh - 2); c.restore(); }
+      if (S.up === 'done' && isP && i === S.pc && S.ph !== 'fetch') { SC.text(c, fx + fw - 4, y, '◀ PC', { align: 'right', color: T.accent, font: mono(cp ? 9 : 10) }); }
+      const fs = cp ? 10 : 11.5;
+      if (i === 8) { SC.text(c, fx + 7, y, '⋮', { color: T.dim, font: mono(fs) }); continue; }
+      if (i === 9) { SC.text(c, fx + 7, y, cp ? '7E00 boot' : '7E00 bootloader', { color: T.dim, font: mono(fs) }); continue; }
+      SC.text(c, fx + 7, y, hex4(i * 2), { color: '#6b7a99', font: mono(fs) });
+      const hx = !filled ? 'FFFF' : PROG[i].hex === null ? '····' : hex4(PROG[i].hex);
+      SC.text(c, fx + 7 + (cp ? 34 : 42), y, hx, { color: filled ? T.warn : '#4a5570', font: mono(fs) });
+    }
+  }
+
+  // CPU and its parts
+  blk(c, L.cpu, cp ? 'CPU' : 'CPU · AVR core', '', 'cpu', false);
+  const p = S.cur >= 0 ? PROG[S.cur] : null;
+  blk(c, L.ir, cp ? 'IR' : 'Instr. reg', '', 'cpu', A.has('ir'));
+  SC.text(c, L.ir[0] + L.ir[2] / 2, L.ir[1] + L.ir[3] * 0.62, S.ir === null ? '----' : PROG[S.ir].hex === null ? 'loop' : hex4(PROG[S.ir].hex), { align: 'center', color: S.ir === null ? T.dim : T.warn, font: 'bold ' + mono(cp ? 12 : 15) });
+  blk(c, L.pcb, cp ? 'PC' : 'Program counter', '', 'cpu', A.has('pcb'));
+  SC.text(c, L.pcb[0] + L.pcb[2] / 2, L.pcb[1] + L.pcb[3] * 0.62, S.up === 'done' ? hex4(S.pc * 2) : '----', { align: 'center', color: T.accent, font: 'bold ' + mono(cp ? 12 : 15) });
+  blk(c, L.dec, 'Decoder', '', 'cpu', A.has('dec'));
+  SC.text(c, L.dec[0] + L.dec[2] / 2, L.dec[1] + L.dec[3] * 0.62, (S.ph === 'decode' || S.ph === 'execute') && p ? p.asm.split(' ')[0].replace(':', '').toUpperCase() : '', { align: 'center', color: T.warn, font: 'bold ' + mono(cp ? 11 : 14) });
+  blk(c, L.alu, cp ? 'ALU' : 'ALU + regs', '', 'cpu', A.has('alu'));
+  if (S.inDelay) { const [x, y, bw, bh] = L.alu; c.save(); c.fillStyle = T.warn; c.fillRect(x + 6, y + bh - 10, (bw - 12) * Math.min(1, S.delayP), 4); c.restore();
+    SC.text(c, x + bw / 2, y + bh * 0.55, cp ? 'counting' : 'counting cycles', { align: 'center', color: T.warn, font: '10px system-ui' }); }
+
+  // SRAM with the stack, EEPROM
+  blk(c, L.sram, cp ? 'SRAM 2 KB' : 'SRAM · 2 KB', cp ? '' : 'variables + stack', 'sram', A.has('sram'));
+  { const [x, y, bw, bh] = L.sram;
+    const s = S.stack.length ? (cp ? `08FF:${hex2(S.stack[0])} 08FE:${hex2(S.stack[1])}` : `08FF: ${hex2(S.stack[0])}  08FE: ${hex2(S.stack[1])}`) : 'stack empty';
+    SC.text(c, x + 6, y + bh - (cp ? 9 : 22), s, { color: S.stack.length ? T.warn : T.dim, font: mono(cp ? 9 : 10.5) });
+    if (!cp) SC.text(c, x + 6, y + bh - 9, 'SP = ' + hex4(S.sp), { color: T.accent, font: mono(10.5) }); }
+  blk(c, L.eeprom, cp ? 'EEPROM 1 KB' : 'EEPROM · 1 KB', cp ? '' : 'kept with power off', 'eeprom', A.has('eeprom'));
+
+  // peripherals
+  blk(c, L.timers, 'Timers', cp ? '' : '0, 1, 2', 'timers', A.has('timers'));
+  blk(c, L.adc, 'ADC', cp ? '' : '10-bit', 'adc', A.has('adc'));
+  blk(c, L.usart, 'USART', cp ? '' : 'serial', 'usart', A.has('usart'));
+  blk(c, L.io, cp ? 'I/O' : 'I/O ports', cp ? '' : 'B, C, D', 'io', A.has('io'));
+  { const [x, y, bw, bh] = L.io;
+    SC.text(c, x + 5, y + bh - (cp ? 18 : 22), 'DDRB5=' + (S.DDRB >> 5 & 1), { color: S.DDRB & 32 ? col(5) : T.dim, font: mono(cp ? 8.5 : 10) });
+    SC.text(c, x + 5, y + bh - (cp ? 7 : 9), 'PORTB5=' + (S.PORTB >> 5 & 1), { color: S.PORTB & 32 ? col(5) : T.dim, font: mono(cp ? 8.5 : 10) }); }
+
+  // pin D13 and the LED circuit
+  const v = pinV(), cv = col(v), Ld = L.led, pad = L.pad, I = v > VF ? (v - VF) / RLED : 0, vMid = v > VF ? VF : v;
+  SC.wire(c, [[xf(L.io), pad[1]], [pad[0], pad[1]]], (S.DDRB & 32) ? cv : T.wire, 3);
+  SC.wire(c, [[pad[0], pad[1]], [Ld.x, pad[1]], [Ld.x, Ld.rT]], cv, 3);
+  SC.resistor(c, Ld.x, Ld.rT, Ld.x, Ld.rB, cv, col(vMid), '');
+  SC.wire(c, [[Ld.x, Ld.rB], [Ld.x, Ld.lT]], col(vMid), 3);
+  SC.led(c, Ld.x, Ld.lT, Ld.x, Ld.lB, col(vMid), col(0), Math.min(1, I / 0.014), 30);
+  SC.wire(c, [[Ld.x, Ld.lB], [Ld.x, Ld.g]], col(0), 3); SC.ground(c, Ld.x, Ld.g);
+  c.save(); c.fillStyle = '#b08d57'; c.fillRect(pad[0] - 6, pad[1] - 6, 12, 12); c.restore();
+  SC.text(c, pad[0] + 2, pad[1] - 14, 'D13', { align: 'center', font: 'bold 11px system-ui' });
+  if (!cp) { SC.text(c, Ld.x + 12, (Ld.rT + Ld.rB) / 2, '220 Ω', { font: '10px system-ui' }); SC.text(c, Ld.x + 14, (Ld.lT + Ld.lB) / 2, 'LED', { font: '10px system-ui' }); }
+  if (I > 0) SC.carriers(c, L.ledPath, S.phase, 18, 'conventional', 1, pt => Math.abs(pt[0] - Ld.x) < 2 && pt[1] > Ld.lT + 3 && pt[1] < Ld.lB - 3);
+
+  // travelling pulses (program bus fetches, data bus writes, upload bytes)
+  S.pulses.forEach(pl => {
+    const pt = pl.path.at(Math.min(pl.t / pl.dur, 0.999) * pl.path.len);
+    c.save(); c.fillStyle = pl.color; c.shadowColor = pl.color; c.shadowBlur = 14;
+    c.beginPath(); c.arc(pt[0], pt[1], 5.5, 0, 7); c.fill(); c.restore();
+    if (pl.text) {
+      c.save(); c.font = 'bold ' + mono(cp ? 10 : 11.5); const tw = c.measureText(pl.text).width;
+      const bx = Math.min(w - tw - 10, Math.max(4, pt[0] + 8)), by = pt[1] - 20;
+      c.fillStyle = 'rgba(15,20,32,.88)'; c.fillRect(bx - 3, by - 8, tw + 6, 16); c.restore();
+      SC.text(c, bx, by, pl.text, { color: pl.color, font: 'bold ' + mono(cp ? 10 : 11.5) });
+    }
+  });
+}
+
+/* ---------- 6. readouts, registers, explanation ---------- */
+const roEl = document.getElementById('readouts'), regsEl = document.getElementById('regs');
+const exEl = document.getElementById('explain'), infoEl = document.getElementById('info'), stEl = document.getElementById('stages');
+let lastRO = '';
+function renderReadouts() {
+  const t = S.cycles / F_CPU, v = pinV();
+  const stage = S.up === 'compile' ? 'compile' : S.up === 'upload' ? 'upload' : S.up !== 'done' ? '–' : S.ph || 'reset';
+  const html = [['Stage', stage], ['PC', S.up === 'done' ? '0x' + hex4(S.pc * 2) : '–'], ['IR', S.ir === null ? '–' : PROG[S.ir].hex === null ? 'loop' : '0x' + hex4(PROG[S.ir].hex)],
+    ['SP', '0x' + hex4(S.sp)], ['DDRB', '0x' + hex2(S.DDRB)], ['PORTB', '0x' + hex2(S.PORTB)],
+    ['D13', v.toFixed(1) + ' V'], ['Cycles', Math.round(S.cycles).toLocaleString('en')], ['Time', t < 1e-3 ? SC.fmt(t, 's') : t.toFixed(3) + ' s']]
+    .map(([k, val]) => `<div><b>${k}</b>${val}</div>`).join('');
+  if (html !== lastRO) { roEl.innerHTML = html; lastRO = html; }
+}
+function renderRegs() {
+  const bits = v => [7, 6, 5, 4, 3, 2, 1, 0].map(b => v >> b & 1);
+  const row = n => `<tr><td class="n">${n}</td>` + bits(S[n]).map((x, k) => `<td class="bit${x ? ' one' : ''}${7 - k === 5 ? ' b5' : ''}" data-r="${n}" data-b="${7 - k}">${x}</td>`).join('') + '</tr>';
+  regsEl.innerHTML = '<tr><th></th>' + [7, 6, 5, 4, 3, 2, 1, 0].map(b => `<th>${b}</th>`).join('') + '</tr>' + row('DDRB') + row('PORTB');
+}
+regsEl.addEventListener('click', e => {
+  const td = e.target.closest('td.bit'); if (!td) return;
+  const r = td.dataset.r, b = +td.dataset.b; stopRun();
+  S[r] ^= 1 << b;
+  S.text = { manual: `<b>You flipped ${r}${b}</b> to ${S[r] >> b & 1}. ` + (b !== 5 ? `Nothing is wired to PB${b} in this sim. Try bit 5, which is pin D13.` :
+    (S.DDRB & 32) ? ((S.PORTB & 32) ? 'D13 is an output and HIGH, so the LED is on.' : 'D13 is an output and LOW, so the LED is off.') : 'DDRB5 = 0, so D13 is an input and does not drive the LED, whatever PORTB5 says.') };
+  renderAll();
+});
+
+const INFO = {
+  laptop: '<b>Your laptop</b> runs the Arduino IDE. It compiles the sketch with avr-gcc into machine code (a .hex file), then sends it to the board over USB.',
+  u2: '<b>USB-serial chip (ATmega16U2).</b> A second small chip on the Uno board. It turns USB into serial (UART) data that the ATmega328P can receive. It is on the board, not inside the ATmega328P.',
+  xtal: '<b>16 MHz crystal.</b> It sits on the Uno board and sets the clock. Every tick (62.5 ns) moves the CPU one step on. Most AVR instructions take 1 or 2 ticks.',
+  flash: '<b>Flash memory, 32 KB.</b> Holds your program as 16-bit instruction words and keeps them with the power off. The top 512 bytes hold the bootloader that receives uploads. Erased flash reads FFFF.',
+  cpu: '<b>The CPU (AVR core)</b> runs the program. The <b>program counter</b> points at the next instruction, the <b>instruction register</b> holds the one being worked on, the <b>decoder</b> works out what it means, and the <b>ALU</b> with 32 general registers (R0–R31) does arithmetic and logic.',
+  sram: '<b>SRAM, 2 KB</b> (addresses 0x0100–0x08FF). Holds your variables while the program runs, and the stack, which grows down from 0x08FF. Everything in it is lost when the power goes off.',
+  eeprom: '<b>EEPROM, 1 KB.</b> A small memory for values to keep with the power off, such as a calibration value or a high score. Sketches use it with the EEPROM library.',
+  timers: '<b>Timers 0, 1 and 2</b> count clock ticks in hardware while the CPU does other work. Arduino uses Timer 0 for millis() and delay(). You program them yourself in Lessons 25 to 27.',
+  adc: '<b>ADC (analog-to-digital converter).</b> Turns a voltage on A0–A5 into a number from 0 to 1023. You use it in Lessons 11 and 12.',
+  usart: '<b>USART.</b> Sends and receives serial data. It receives your program during upload and carries Serial.print() messages to the laptop (Lessons 9 and 10).',
+  io: '<b>I/O ports B, C and D</b> connect registers to the pins. Each pin has a DDR bit (1 = output) and a PORT bit (1 = high). D13 is port B, bit 5, written PB5.',
+  led: '<b>Pin D13 and the LED.</b> The pin drives the LED through a 220 Ω resistor: (5 − 1.9) V ÷ 220 Ω ≈ 14 mA. The Uno has this LED built in, marked L.',
+  chip: '<b>The ATmega328P</b> is the microcontroller on the Arduino Uno: a CPU, memory and peripherals on one chip. Tap a block inside it to learn more.'
+};
+document.getElementById('cv').addEventListener('click', e => {
+  const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const inR = q => x >= q[0] && x <= q[0] + q[2] && y >= q[1] && y <= q[1] + q[3];
+  const ids = ['laptop', 'u2', 'xtal', 'flash', 'cpu', 'sram', 'eeprom', 'timers', 'adc', 'usart', 'io'];
+  let hit = ids.find(k => inR(L[k]));
+  if (!hit && x > L.pad[0] - 10 && y > L.pad[1] - 20) hit = 'led';
+  if (!hit && inR(L.chip)) hit = 'chip';
+  S.sel = hit || null; renderInfo();
+});
+function renderInfo() { infoEl.innerHTML = S.sel ? INFO[S.sel] : 'Tap a block in the diagram to see what it does.'; }
+
+function explainHTML() {
+  const t = S.text, p = S.cur >= 0 ? PROG[S.cur] : null, w = S.cur;
+  if (t && t.manual) return t.manual;
+  if (t === 'compile') return '<b>Compiling.</b> The compiler (avr-gcc) turns each C line into AVR instructions. Each instruction is a 16-bit number, written here in hex. <code>pinMode(13, OUTPUT)</code> becomes <code>sbi 0x04, 5</code>, which sets bit 5 of DDRB.';
+  if (t === 'upload') return '<b>Uploading.</b> The bytes travel over USB to the Uno\'s USB-serial chip, then as serial data into the ATmega328P\'s USART. A small program already in flash, the <b>bootloader</b>, receives them and writes them into flash. Flash keeps them with the power off.';
+  if (t === 'ready') return '<b>Upload done.</b> The chip resets: the program counter (PC) starts at address 0000, at the first instruction. Press <b>Step</b> to see the first fetch, or <b>Run</b> to watch it go.';
+  if (t === 'fetch' && p) return `<b>Fetch.</b> The PC points at address ${hex4(w * 2)}. Flash sends ${p.hex === null ? 'the first instruction of the delay routine' : `the word <code>${hex4(p.hex)}</code>`} along the <b>program bus</b> into the instruction register. The PC moves on to ${hex4((w + 1) * 2)}, ready for the next one. <span class="cm">(from ${p.from})</span>`;
+  if (t === 'decode' && p) return `<b>Decode.</b> ${p.f ? `The decoder splits the 16 bits into fields: <code>${p.f.join(' ')}</code>. ` : ''}${p.d}.`;
+  if (t === 'execute' && p) {
+    if (w === 0) return '<b>Execute.</b> The CPU sends a write along the <b>data bus</b> to the I/O ports: bit 5 of DDRB becomes 1, so pin D13 is now an <b>output</b>. It is still LOW, because PORTB5 is 0. This took 2 clock cycles (125 ns). <code>setup()</code> is finished, so <code>loop()</code> starts next.';
+    if (w === 1) return '<b>Execute.</b> The data bus write sets PORTB5 = 1. The output driver connects D13 to 5 V, and about 14 mA flows through the 220 Ω resistor and the LED. <b>The LED is on.</b> 2 cycles.';
+    if (w === 3) return '<b>Execute.</b> The data bus write clears PORTB5 to 0. D13 is pulled to 0 V, no current flows, and <b>the LED goes off.</b> 2 cycles.';
+    if (p.call) return `<b>Execute.</b> Before jumping, the CPU saves the return address (word ${p.call}) on the <b>stack</b> in SRAM, at 08FF and 08FE, and the stack pointer drops to 08FD. Then the PC jumps to the delay routine. 3 cycles.`;
+    if (w === 6) return '<b>Execute.</b> The CPU goes round the delay loop for about <b>16,000,000 clock cycles</b>: 1 second at 16 MHz. No register changes, so the PORTB latch holds its value and <b>the LED stays as it is</b> while the CPU is busy.';
+    if (w === 7) return `<b>Execute.</b> The CPU reads the return address back off the stack, the stack pointer goes back to 08FF, and the PC carries on after the call, at ${hex4(S.pc * 2)}. 4 cycles.`;
+    if (w === 5) return '<b>Execute.</b> This is the end of <code>loop()</code>. The PC jumps back to address 0002, so <code>loop()</code> runs again, forever. That is why the LED keeps blinking: once a second on, once a second off.';
+  }
+  return 'This is your sketch and an ATmega328P with nothing in it yet. Erased flash reads <b>FFFF</b> everywhere. Press <b>Compile &amp; upload</b> to turn the C code into machine code and copy it into flash.';
+}
+let lastEx = '';
+function renderAll() {
+  const ex = explainHTML(); if (ex !== lastEx) { exEl.innerHTML = ex; lastEx = ex; }
+  const cl = S.cur >= 0 ? (PROG[S.cur].c >= 0 ? PROG[S.cur].c : S.caller) : -1;
+  csrc.querySelectorAll('.ln').forEach(el => el.classList.toggle('cur', S.up === 'done' && +el.dataset.i === cl));
+  msrc.querySelectorAll('.ln[data-w]').forEach(el => el.classList.toggle('cur', S.up === 'done' && +el.dataset.w === S.cur));
+  const rows = [['fetch', 'Fetch', 'PC points at a flash address; the word travels on the program bus into the IR; PC + 1'],
+                ['decode', 'Decode', 'the decoder reads the bit fields: what to do, and to what'],
+                ['execute', 'Execute', 'the ALU, data bus and registers do the work']];
+  stEl.innerHTML = rows.map(r => `<tr class="${S.ph === r[0] ? 'cur' : ''}"><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+  renderReadouts(); renderRegs(); setButtons();
+}
+renderMachine(); renderInfo(); renderAll();
+</script>
+</body>
+</html>

@@ -36,6 +36,15 @@ window.COURSE = {
  ],
  "animations": [
   {
+   "id": "inside-the-mcu",
+   "title": "Inside the microcontroller: from code to pin",
+   "href": "sims/inside-the-mcu/",
+   "lessons": [
+    "l1"
+   ],
+   "hidden": false
+  },
+  {
    "id": "rc-charging",
    "title": "RC charging and discharging",
    "href": "sims/rc-charging/",
@@ -90,7 +99,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "inside-the-mcu"
+   ]
   },
   {
    "id": "l2",
