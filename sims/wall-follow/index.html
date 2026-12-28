@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall Following: Staying Off the Walls | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Drive the robot down a 30 cm maze corridor. Compare the class nudge rule, which leaves a dead band between 5 and 10 cm, with steering that never stops correcting, and with proportional steering.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#m3">← MTE 3123 course page</a>
+  <h1>Wall Following: Staying Off the Walls</h1>
+  <p class="sub">Drive the robot down a 30 cm maze corridor. Compare the class nudge rule, which leaves a dead band between 5 and 10 cm, with steering that never stops correcting, and with proportional steering.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="A top-down robot driving up a 30 centimetre corridor with near IR sensors on each side, its path traced so zigzags are visible"></canvas>
+      
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+
+    </section>
+  </div>
+  <aside>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Use the near IR modules to nudge the robot back towards the middle of the corridor.</li>
+<li>Explain why the dead band (no correction while both walls are 5–10 cm away) stops the zigzag.</li>
+<li>Tune NUDGE: too small and the robot touches the wall, too big and it swerves.</li>
+<li>Compare the nudge rule with proportional steering (Option B: error = right − left, corr = Kp × error, limited to ±60).</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>Corridor 30 cm, robot about 14 cm wide, so each side has about 8 cm when it is centred.<br>
+Near modules trip under about 5 cm: that's when the nudge happens.<br>
+left = BASE + corr, right = BASE + trim − corr. corr &gt; 0 speeds up the left wheel and steers right, away from the left wall.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>The model drives at a steady speed with a small motor mismatch you can set. The IR modules are treated as perfect 5 cm switches, and the proportional option measures each gap exactly, as Sharp analog sensors would. Each run is one 1.8 m straight: in the maze, every turn starts a fresh straight. Over much longer straights every rule here slowly weaves more, because steering on the gaps alone can't see the robot's heading.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script>/* sim-core.js (inlined) */
+/* sim-core.js — shared helpers for Ravi's electronics & embedded-systems sims.
+ * Zero dependencies. Paste inside a <script> tag (self-contained pages) or load
+ * from /assets/js/sim-core.js on the GitHub Pages site.
+ * Everything lives on window.SimCore.
+ */
+(function () {
+  const SC = {};
+
+  /* ---------- theme ---------- */
+  SC.theme = {
+    bg: '#0f1420', panel: '#171e2e', grid: '#222b3f', ink: '#e6ebf5', dim: '#8a96ad',
+    wire: '#5b6680', accent: '#4cc9f0', warn: '#ffb703', good: '#80ed99', bad: '#ff5d73',
+    vLow: [214, 80, 55],   // HSL for 0 V  (blue)
+    vHigh: [355, 85, 60],  // HSL for Vmax (red)
+    font: '13px "Inter", system-ui, sans-serif', mono: '13px "JetBrains Mono", ui-monospace, monospace'
+  };
+
+  /* Voltage -> colour (blue = 0 V, red = Vmax). Students learn to "read" voltage by colour. */
+  SC.voltColor = function (v, vmax) {
+    const t = Math.max(0, Math.min(1, vmax ? v / vmax : 0));
+    const a = SC.theme.vLow, b = SC.theme.vHigh;
+    let dh = b[0] - a[0]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const h = (a[0] + dh * t + 360) % 360;
+    return `hsl(${h.toFixed(0)},${(a[1] + (b[1] - a[1]) * t).toFixed(0)}%,${(a[2] + (b[2] - a[2]) * t).toFixed(0)}%)`;
+  };
+
+  /* ---------- canvas ---------- */
+  /* Crisp, responsive canvas. Draw in CSS pixels; width follows its container,
+   * height = width / aspect (clamped). onResize(w,h) is called after each resize. */
+  SC.setupCanvas = function (canvas, aspect, onResize, minH = 220, maxH = 640) {
+    const ctx = canvas.getContext('2d');
+    const state = { ctx, w: 0, h: 0 };
+    function resize() {
+      const w = canvas.parentElement.clientWidth;
+      const a = typeof aspect === 'function' ? aspect(w) : aspect;
+      const h = Math.max(minH, Math.min(maxH, w / a));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      state.w = w; state.h = h;
+      onResize && onResize(w, h);
+    }
+    new ResizeObserver(resize).observe(canvas.parentElement);
+    resize();
+    return state;
+  };
+
+  /* ---------- animation loop ---------- */
+  /* step(dt) gets real seconds since last frame (capped so tab-switching doesn't explode physics). */
+  SC.loop = function (step) {
+    let last = performance.now(), running = true;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (running) step(dt); else step(0);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { pause() { running = false; }, play() { running = true; }, get running() { return running; } };
+  };
+
+  /* ---------- paths & current flow ---------- */
+  /* A polyline through which charge carriers move. pts = [[x,y],...] */
+  SC.Path = class {
+    constructor(pts) { this.set(pts); }
+    set(pts) {
+      this.pts = pts; this.seg = []; this.len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        this.seg.push(l); this.len += l;
+      }
+    }
+    at(s) { // point at arc-length s
+      s = ((s % this.len) + this.len) % this.len;
+      for (let i = 0; i < this.seg.length; i++) {
+        if (s <= this.seg[i]) {
+          const t = this.seg[i] ? s / this.seg[i] : 0, a = this.pts[i], b = this.pts[i + 1];
+          return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        s -= this.seg[i];
+      }
+      return this.pts[this.pts.length - 1];
+    }
+  };
+
+  /* Draw a wire segment coloured by its node voltage. */
+  SC.wire = function (ctx, pts, color, width = 4) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.restore();
+  };
+
+  /* Charge carriers along a Path. phase advances with current; spacing in px.
+   * mode 'electron' draws small blue-white dots, 'conventional' draws yellow arrows-ish dots. */
+  SC.carriers = function (ctx, path, phase, spacing = 22, mode = 'conventional', alpha = 1, skip = null) {
+    if (alpha <= 0.02) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, alpha);
+    ctx.fillStyle = mode === 'electron' ? '#cfe8ff' : SC.theme.warn;
+    const n = Math.max(1, Math.round(path.len / spacing)), sp = path.len / n; // even spacing, seamless wrap
+    for (let i = 0; i < n; i++) {
+      const p = path.at(i * sp + phase);
+      if (skip && skip(p)) continue; // e.g. hide carriers inside a capacitor gap or battery
+      ctx.beginPath(); ctx.arc(p[0], p[1], mode === 'electron' ? 2.6 : 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  /* ---------- components (all take endpoints so they slot into wires) ---------- */
+  function frame2(ctx, x1, y1, x2, y2) { // rotate so component lies along +x from (0,0) to (L,0)
+    const L = Math.hypot(x2 - x1, y2 - y1), a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.translate(x1, y1); ctx.rotate(a); return L;
+  }
+
+  /* Resistor with a voltage gradient from va to vb (shows the drop across it). */
+  SC.resistor = function (ctx, x1, y1, x2, y2, colA, colB, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), body = Math.min(70, L * 0.6), s = (L - body) / 2;
+    const g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, colA); g.addColorStop(1, colB);
+    ctx.strokeStyle = g; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0);
+    const zig = 6, amp = 9;
+    for (let i = 1; i <= zig; i++) ctx.lineTo(s + body * (i - 0.5) / zig, i % 2 ? -amp : amp);
+    ctx.lineTo(s + body, 0); ctx.lineTo(L, 0); ctx.stroke();
+    if (label) { ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.fillText(label, L / 2, -18); }
+    ctx.restore();
+  };
+
+  /* Capacitor. frac = charge fraction 0..1 (draws +/- charges on plates). */
+  SC.capacitor = function (ctx, x1, y1, x2, y2, colA, colB, frac, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), gap = 10, m = L / 2, pw = 40;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - gap / 2, 0); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(m - gap / 2, -pw / 2); ctx.lineTo(m - gap / 2, pw / 2); ctx.stroke();
+    ctx.strokeStyle = colB; ctx.beginPath(); ctx.moveTo(m + gap / 2, -pw / 2); ctx.lineTo(m + gap / 2, pw / 2); ctx.stroke();
+    const n = Math.round(Math.abs(frac) * 6);
+    ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const y = -pw / 2 + 4 + i * (pw - 8) / 5;
+      ctx.fillStyle = frac > 0 ? SC.theme.bad : SC.theme.accent; ctx.fillText(frac > 0 ? '+' : '−', m - gap / 2 - 9, y);
+      ctx.fillStyle = frac > 0 ? SC.theme.accent : SC.theme.bad; ctx.fillText(frac > 0 ? '−' : '+', m + gap / 2 + 9, y);
+    }
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 34);
+  };
+
+  /* Battery: (x1,y1) is + terminal end, (x2,y2) is − terminal end. */
+  SC.battery = function (ctx, x1, y1, x2, y2, colP, colN, label) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2;
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colP; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - 6, 0); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.beginPath(); ctx.moveTo(m + 6, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.strokeStyle = colP; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(m - 6, -22); ctx.lineTo(m - 6, 22); ctx.stroke();
+    ctx.strokeStyle = colN; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(m + 6, -12); ctx.lineTo(m + 6, 12); ctx.stroke();
+    ctx.restore();
+    if (label) labelAt(ctx, x1, y1, x2, y2, label, 36);
+  };
+
+  /* LED from anode (x1,y1) to cathode (x2,y2). glow 0..1 */
+  SC.led = function (ctx, x1, y1, x2, y2, colA, colK, glow, hue = 0) {
+    const L = frame2(ctx, x1, y1, x2, y2), m = L / 2, s = 13;
+    if (glow > 0.01) {
+      const g = ctx.createRadialGradient(m, 0, 2, m, 0, 46);
+      g.addColorStop(0, `hsla(${hue},100%,65%,${0.9 * glow})`); g.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m, 0, 46, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.strokeStyle = colA; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(m - s, 0); ctx.stroke();
+    ctx.strokeStyle = colK; ctx.beginPath(); ctx.moveTo(m + s, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.fillStyle = glow > 0.01 ? `hsl(${hue},${40 + 60 * glow}%,${22 + 48 * glow}%)` : '#3a3f4d';
+    ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - s, -s); ctx.lineTo(m + s, 0); ctx.lineTo(m - s, s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + s, -s); ctx.lineTo(m + s, s); ctx.stroke();
+    ctx.restore();
+  };
+
+  /* SPDT/SPST switch blade from pivot to target point. */
+  SC.switchBlade = function (ctx, px, py, tx, ty, color) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = SC.theme.ink; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill(); ctx.restore();
+  };
+  SC.terminal = function (ctx, x, y) {
+    ctx.save(); ctx.fillStyle = SC.theme.bg; ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  };
+  SC.ground = function (ctx, x, y) {
+    ctx.save(); ctx.strokeStyle = SC.theme.ink; ctx.lineWidth = 2;
+    [[14, 0], [9, 5], [4, 10]].forEach(([w, d]) => { ctx.beginPath(); ctx.moveTo(x - w, y + d); ctx.lineTo(x + w, y + d); ctx.stroke(); });
+    ctx.restore();
+  };
+
+  function labelAt(ctx, x1, y1, x2, y2, text, off) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.fillStyle = SC.theme.ink; ctx.font = SC.theme.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, mx + Math.sin(a) * off, my - Math.cos(a) * off); ctx.restore();
+  }
+  SC.text = function (ctx, x, y, s, opt = {}) {
+    ctx.save(); ctx.fillStyle = opt.color || SC.theme.ink; ctx.font = opt.font || SC.theme.font;
+    ctx.textAlign = opt.align || 'left'; ctx.textBaseline = opt.base || 'middle'; ctx.fillText(s, x, y); ctx.restore();
+  };
+
+  /* ---------- scope / strip chart ---------- */
+  /* traces: [{name, color, unit, max}] ; push(t, [v1, v2...]) ; draw(ctx, x, y, w, h, tWindow) */
+  SC.Scope = class {
+    constructor(traces, cap = 2000) { this.traces = traces; this.cap = cap; this.data = []; this.markers = []; }
+    clear() { this.data = []; this.markers = []; }
+    push(t, vals) { this.data.push([t, ...vals]); if (this.data.length > this.cap) this.data.shift(); }
+    mark(t, label) { this.markers.push([t, label]); }
+    draw(ctx, x, y, w, h, tWin) {
+      const T = SC.theme;
+      ctx.save(); ctx.fillStyle = T.panel; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1;
+      for (let i = 1; i < 10; i++) { ctx.beginPath(); ctx.moveTo(x + w * i / 10, y); ctx.lineTo(x + w * i / 10, y + h); ctx.stroke(); }
+      for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
+      if (!this.data.length) { ctx.restore(); return; }
+      const tEnd = Math.max(tWin, this.data[this.data.length - 1][0]), t0 = tEnd - tWin;
+      const X = t => x + (t - t0) / tWin * w;
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      this.markers.forEach(([t, l]) => {
+        if (t < t0) return; ctx.strokeStyle = T.dim; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(X(t), y); ctx.lineTo(X(t), y + h); ctx.stroke(); ctx.setLineDash([]);
+        SC.text(ctx, X(t) + 4, y + 10, l, { color: T.dim, font: '11px system-ui' });
+      });
+      this.traces.forEach((tr, k) => {
+        ctx.strokeStyle = tr.color; ctx.lineWidth = 2; ctx.beginPath(); let started = false;
+        const min = tr.min || 0, rng = (tr.max - min) || 1;
+        for (const d of this.data) {
+          if (d[0] < t0) continue;
+          const py = y + h - (d[k + 1] - min) / rng * (h - 8) - 4;
+          started ? ctx.lineTo(X(d[0]), py) : (ctx.moveTo(X(d[0]), py), started = true);
+        }
+        ctx.stroke();
+      });
+      ctx.restore();
+      this.traces.forEach((tr, k) => SC.text(ctx, x + 8 + k * 110, y + h + 14, '■ ' + tr.name, { color: tr.color, font: '12px system-ui' }));
+    }
+  };
+
+  /* ---------- DOM controls ---------- */
+  SC.slider = function (parent, o) {
+    const wrap = document.createElement('label'); wrap.className = 'sc-slider';
+    wrap.innerHTML = `<span class="sc-l">${o.label}</span><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${o.value}"><span class="sc-v"></span>`;
+    const inp = wrap.querySelector('input'), out = wrap.querySelector('.sc-v');
+    const fmt = o.format || (v => v + (o.unit ? ' ' + o.unit : ''));
+    const upd = () => { const v = parseFloat(inp.value); out.textContent = fmt(v); o.onInput && o.onInput(v); };
+    inp.addEventListener('input', upd); parent.appendChild(wrap); upd();
+    return inp;
+  };
+  SC.button = function (parent, text, onClick, cls = '') {
+    const b = document.createElement('button'); b.className = 'sc-btn ' + cls; b.textContent = text;
+    b.addEventListener('click', onClick); parent.appendChild(b); return b;
+  };
+  SC.fmt = function (v, unit, digits = 3) { // engineering prefix formatter
+    const a = Math.abs(v), p = [[1e-9, 'n'], [1e-6, 'µ'], [1e-3, 'm'], [1, ''], [1e3, 'k'], [1e6, 'M']];
+    let s = p[3]; for (const q of p) if (a >= q[0] * 0.9999) s = q;
+    if (a === 0) s = p[3];
+    let n = (v / s[0]).toPrecision(digits);
+    if (n.includes('.') && !n.includes('e')) n = n.replace(/0+$/, '').replace(/\.$/, ''); // strip only decimal zeros
+    return n + ' ' + s[1] + unit;
+  };
+
+  /* Standard CSS for controls (call once). */
+  SC.injectCSS = function () {
+    const T = SC.theme, st = document.createElement('style');
+    st.textContent = `
+      .sc-slider{display:grid;grid-template-columns:7.5em 1fr 6em;align-items:center;gap:.6em;margin:.35em 0;color:${T.ink};font:${T.font}}
+      .sc-slider input{width:100%;accent-color:${T.accent}} .sc-v{font:${T.mono};text-align:right;color:${T.accent}}
+      .sc-btn{background:${T.panel};color:${T.ink};border:1px solid ${T.grid};border-radius:8px;padding:.5em .9em;font:${T.font};cursor:pointer;margin:.2em}
+      .sc-btn:hover{border-color:${T.accent}} .sc-btn.on{background:${T.accent};color:#00131c;border-color:${T.accent}}`;
+    document.head.appendChild(st);
+  };
+
+  window.SimCore = SC;
+})();
+
+</script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const WB = 0.12, RW = 0.14, COR = 0.30, VMX = 0.5; // m
+const S = { rule: 'nudge', nudge: 25, base: 150, kp: 4, mis: 0.02, runs: [], pauseT: 0, run: true, x: 0, y: 0, th: 0.12, vl: 0, vr: 0, trail: [], flips: 0, lastSign: 0, hits: 0, dist: 0, corr: 0 };
+const gaps = () => { const c = Math.cos(S.th); const half = RW / 2; return { L: (COR / 2 + S.x - half) / Math.max(0.3, c) * 100, R: (COR / 2 - S.x - half) / Math.max(0.3, c) * 100 }; }; // cm
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+Kit.choice(ctl, 'Rule', [['nudge', 'Nudge (dead band)'], ['bang', 'Always correct'], ['prop', 'Proportional']], 'nudge', v => { S.rule = v; restart(); sync(); });
+const bRun = SC.button(ctl, '⏸ Pause', () => { S.run = !S.run; bRun.textContent = S.run ? '⏸ Pause' : '▶ Drive'; });
+SC.button(ctl, '↗ Push it off-centre', () => { S.x = (Math.random() < 0.5 ? -1 : 1) * 0.04; S.th = (Math.random() - 0.5) * 0.3; });
+const sN = SC.slider(ctl, { label: 'NUDGE', min: 0, max: 80, step: 1, value: S.nudge, format: v => String(v), onInput: v => S.nudge = v });
+const sK = SC.slider(ctl, { label: 'Kp', min: 0, max: 20, step: 0.5, value: S.kp, format: v => String(v), onInput: v => S.kp = v });
+SC.slider(ctl, { label: 'Motor mismatch', min: -10, max: 10, step: 1, value: 2, format: v => (v > 0 ? 'right +' : v < 0 ? 'left +' : '') + Math.abs(v) + '%', onInput: v => S.mis = v / 100 });
+function sync() { sN.closest('label').style.display = S.rule === 'prop' ? 'none' : ''; sK.closest('label').style.display = S.rule === 'prop' ? '' : 'none'; }
+function restart(rand) { Object.assign(S, { x: rand ? (Math.random() - 0.5) * 0.06 : 0.02, y: 0, th: rand ? (Math.random() - 0.5) * 0.2 : 0.06, trail: [], flips: 0, lastSign: 0, hits: 0, dist: 0, pauseT: 0 }); }
+const RUN = 1.8; // one straight of 6 maze squares
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.72 : 1.9, (w, h) => { L = { w, h, tall: w < 600 }; });
+
+/* ---------- 4. step ---------- */
+function control() {
+  const g = gaps(), nearL = g.L < 5, nearR = g.R < 5;
+  let corr = 0;
+  if (S.rule === 'nudge') { if (nearL && !nearR) corr = S.nudge; if (nearR && !nearL) corr = -S.nudge; }
+  else if (S.rule === 'bang') corr = g.L < g.R ? S.nudge : -S.nudge;
+  else corr = Math.max(-60, Math.min(60, S.kp * (g.R - g.L)));  // constrain(corr, -60, 60)
+  return { corr, nearL, nearR, g };
+}
+SC.loop(dt => {
+  if (S.run && S.pauseT > 0) { S.pauseT -= dt; if (S.pauseT <= 0) restart(true); }
+  else if (S.run) for (let i = 0; i < 10; i++) {
+    if (S.y >= RUN) { S.runs.unshift([S.rule, S.rule === 'prop' ? 'Kp ' + S.kp : 'NUDGE ' + S.nudge, S.hits, (S.flips / Math.max(0.3, S.dist)).toFixed(1)]); S.runs = S.runs.slice(0, 6); S.pauseT = 1.2; break; }
+    const d = dt / 10, k = control(); S.corr = k.corr;
+    const pl = S.base + k.corr, pr = S.base - k.corr;
+    const tl = VMX * pl / 255, tr = VMX * pr / 255 * (1 + S.mis);
+    S.vl += (tl - S.vl) * Math.min(1, d / 0.03); S.vr += (tr - S.vr) * Math.min(1, d / 0.03);
+    const v = (S.vl + S.vr) / 2, om = (S.vr - S.vl) / WB; // om > 0 turns left
+    S.th += om * d; S.y += v * Math.cos(S.th) * d; S.x -= v * Math.sin(S.th) * d; S.dist += v * d;
+    const lim = COR / 2 - RW / 2;
+    if (S.x < -lim) { S.x = -lim; S.th *= -0.3; S.hits++; } if (S.x > lim) { S.x = lim; S.th *= -0.3; S.hits++; }
+    const sg = Math.sign(k.corr); if (sg && sg !== S.lastSign) { S.flips++; S.lastSign = sg; }
+    const last = S.trail[S.trail.length - 1]; if (!last || S.y - last[1] > 0.005) { S.trail.push([S.x, S.y]); if (S.trail.length > 800) S.trail.shift(); }
+  }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  // the corridor runs left → right on wide screens and bottom → top on phones
+  const span = tall ? h - 30 : w - 40, across = tall ? w * 0.9 : h * 0.8, sc = Math.min(across / (COR + 0.06), span / 1.6);
+  const camY = S.y - 1.6 * 0.25;
+  const P = tall ? (x, y) => [w / 2 + x * sc, h - 16 - (y - camY) * sc] : (x, y) => [20 + (y - camY) * sc, h / 2 + x * sc];
+  // walls and the 5 cm zones
+  const lim = COR / 2;
+  const band = (x1, x2, colr) => { const a = P(x1, camY - 0.1), b = P(x2, camY + 2); c.fillStyle = colr; c.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); };
+  band(-lim, lim, '#181f2e');
+  band(-lim, -lim + 0.05 + RW / 2, 'rgba(255,93,115,.06)'); band(lim - 0.05 - RW / 2, lim, 'rgba(255,93,115,.06)');
+  band(-lim - 0.03, -lim, '#5c667f'); band(lim, lim + 0.03, '#5c667f');
+  // square joints every 30 cm
+  for (let y = Math.ceil((camY - 0.1) / 0.3) * 0.3; y < camY + 2; y += 0.3) { const a = P(-lim - 0.03, y), b = P(lim + 0.03, y); c.strokeStyle = '#2a3348'; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); }
+  // trail
+  c.strokeStyle = T.accent; c.lineWidth = 2; c.beginPath(); S.trail.forEach(([x, y], i) => i ? c.lineTo(...P(x, y)) : c.moveTo(...P(x, y))); c.stroke();
+  // robot
+  const k = control(), [rx, ry] = P(S.x, S.y), rl = 0.16 * sc, rw = RW * sc;
+  const F = tall ? [-Math.sin(S.th), -Math.cos(S.th)] : [Math.cos(S.th), -Math.sin(S.th)]; // screen unit vector of "forward"
+  const Lf = tall ? [-Math.cos(S.th), Math.sin(S.th)] : [-Math.sin(S.th), -Math.cos(S.th)]; // screen unit vector of "left"
+  const pt = (f, l) => [rx + F[0] * f + Lf[0] * l, ry + F[1] * f + Lf[1] * l];
+  c.fillStyle = '#2b3243'; c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath();
+  [[rl / 2, rw / 2], [rl / 2, -rw / 2], [-rl / 2, -rw / 2], [-rl / 2, rw / 2]].forEach(([f, l], i) => { const q = pt(f, l); i ? c.lineTo(...q) : c.moveTo(...q); }); c.closePath(); c.fill(); c.stroke();
+  const tri = [pt(rl / 2, 0), pt(rl / 2 - 10, 6), pt(rl / 2 - 10, -6)]; c.fillStyle = T.warn; c.beginPath(); tri.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.fill();
+  // near IR modules (behind the wheels) light up when they trip
+  [[k.nearL, 1], [k.nearR, -1]].forEach(([on, s]) => { const q = pt(-rl * 0.25, s * rw / 2); c.fillStyle = on ? T.bad : '#1b5e3b'; c.beginPath(); c.arc(q[0], q[1], 5, 0, 7); c.fill();
+    if (on) { const e = pt(-rl * 0.25, s * (rw / 2 + 0.05 * sc)); c.strokeStyle = 'rgba(255,93,115,.6)'; c.beginPath(); c.moveTo(...q); c.lineTo(...e); c.stroke(); } });
+  // wheels: speed shown by colour
+  SC.text(c, 10, 14, `corr = ${Math.round(S.corr)}   left wheel ${Math.round(S.base + S.corr)} · right wheel ${Math.round(S.base - S.corr)}`, { color: T.dim, font: '11px system-ui' });
+  if (S.hits) SC.text(c, w - 10, 14, `wall touches: ${S.hits}`, { align: 'right', color: T.bad, font: 'bold 11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const k = control(), perM = S.dist > 0.3 ? S.flips / S.dist : 0;
+  Kit.readouts([['Left gap', k.g.L.toFixed(1) + ' cm'], ['Right gap', k.g.R.toFixed(1) + ' cm'], ['corr', Math.round(k.corr)], ['Heading', (S.th * 180 / Math.PI).toFixed(1) + '°'], ['Steering flips/m', perM.toFixed(1)], ['Wall touches', S.hits]]);
+  const code = S.rule === 'prop' ? ['<span class="kw">float</span> error = right - left;        <span class="cm">// cm, from the Sharp sensors</span>', `<span class="kw">int</span> corr = Kp * error;            <span class="cm">// Kp = ${S.kp}</span>`, '<span class="fn">motor</span>(PWML, LA, LB, BASE + corr);', '<span class="fn">motor</span>(PWMR, RA, RB, BASE + trim - corr);']
+    : S.rule === 'bang' ? ['<span class="cm">// always correct: no dead band</span>', `<span class="kw">int</span> corr = (left &lt; right) ? NUDGE : -NUDGE;  <span class="cm">// NUDGE = ${S.nudge}</span>`, '<span class="fn">motor</span>(PWML, LA, LB, BASE + corr);', '<span class="fn">motor</span>(PWMR, RA, RB, BASE + trim - corr);']
+    : ['<span class="kw">bool</span> nearL = !(PINC &amp; (<span class="num">1</span> &lt;&lt; PC3)); <span class="kw">bool</span> nearR = !(PINB &amp; (<span class="num">1</span> &lt;&lt; PB3));', `<span class="kw">int</span> corr = <span class="num">0</span>;  <span class="cm">// NUDGE = ${S.nudge}</span>`, '<span class="kw">if</span> (nearL &amp;&amp; !nearR) corr = NUDGE;', '<span class="kw">if</span> (nearR &amp;&amp; !nearL) corr = -NUDGE;', '<span class="fn">motor</span>(PWML, LA, LB, BASE + corr);', '<span class="fn">motor</span>(PWMR, RA, RB, BASE + trim - corr);'];
+  const ch = code.join(''); if ($('code')._h !== ch) { $('code').innerHTML = code.map(l => `<span class="ln">${l}</span>`).join(''); $('code')._h = ch; }
+  let t;
+  if (S.rule === 'nudge') {
+    if (S.nudge < 6 && S.hits) t = `<b>NUDGE = ${S.nudge} is too small.</b> The correction can't beat the motor mismatch, so the robot keeps touching the wall. Raise NUDGE.`;
+    else if (S.nudge > 55) t = `<b>NUDGE = ${S.nudge} is very big.</b> Each nudge swerves the robot hard across the dead band. It still works, but the path is jerky. Try 20–35.`;
+    else t = k.nearL ? '<b>Left near module tripped</b> (wall under 5 cm): corr = +NUDGE, so the left wheel speeds up and the robot steers right, back to the middle.' : k.nearR ? '<b>Right near module tripped:</b> corr = −NUDGE, so the right wheel speeds up and the robot steers left.' :
+      `<b>Both walls more than 5 cm away: the dead band.</b> corr = 0, so the robot just drives straight. Corrections only happen near a wall, which is why it doesn't zigzag (${(S.dist > 0.3 ? S.flips / S.dist : 0).toFixed(1)} steering changes per metre).`;
+  } else if (S.rule === 'bang') t = `<b>Always correct, no dead band.</b> The robot steers away from whichever wall is closer, every single moment. In the middle the closer wall keeps swapping, so the steering flips back and forth: <b>${perM.toFixed(1)} flips per metre</b>. That zigzag is what the dead band in the nudge rule removes.`;
+  else t = S.kp === 0 ? 'Kp = 0 means no correction at all: the motor mismatch slowly steers the robot into a wall.' : `<b>Proportional steering</b> (Option B): the bigger the difference between the two gaps, the harder it steers. error = ${k.g.R.toFixed(1)} − ${k.g.L.toFixed(1)} = ${(k.g.R - k.g.L).toFixed(1)} cm, so corr = ${S.kp} × that = ${Math.round(k.corr)}. Smooth when Kp is right; raise Kp too far and it starts to weave.`;
+  Kit.explain(t);
+  const names = { nudge: 'Nudge', bang: 'Always correct', prop: 'Proportional' };
+  Kit.table($('tbl'), ['Last runs (1.8 m)', 'Setting', 'Wall touches', 'Steering flips / m'], S.runs.length ? S.runs.map(r => [names[r[0]], r[1], r[2], r[3]]) : [['–', 'finish a 1.8 m run to compare', '', '']], 0);
+}
+sync(); restart();
+
+</script>
+</body>
+</html>

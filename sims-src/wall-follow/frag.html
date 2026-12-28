@@ -1,0 +1,119 @@
+<!--meta {"title":"Wall Following: Staying Off the Walls","sub":"Drive the robot down a 30 cm maze corridor. Compare the class nudge rule, which leaves a dead band between 5 and 10 cm, with steering that never stops correcting, and with proportional steering.","lesson":"m3","aria":"A top-down robot driving up a 30 centimetre corridor with near IR sensors on each side, its path traced so zigzags are visible","legend":false}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Use the near IR modules to nudge the robot back towards the middle of the corridor.</li>
+<li>Explain why the dead band (no correction while both walls are 5–10 cm away) stops the zigzag.</li>
+<li>Tune NUDGE: too small and the robot touches the wall, too big and it swerves.</li>
+<li>Compare the nudge rule with proportional steering (Option B: error = right − left, corr = Kp × error, limited to ±60).</li>
+<!--notes-->
+<p>Corridor 30 cm, robot about 14 cm wide, so each side has about 8 cm when it is centred.<br>
+Near modules trip under about 5 cm: that's when the nudge happens.<br>
+left = BASE + corr, right = BASE + trim − corr. corr &gt; 0 speeds up the left wheel and steers right, away from the left wall.</p>
+<!--simple-->
+<p>The model drives at a steady speed with a small motor mismatch you can set. The IR modules are treated as perfect 5 cm switches, and the proportional option measures each gap exactly, as Sharp analog sensors would. Each run is one 1.8 m straight: in the maze, every turn starts a fresh straight. Over much longer straights every rule here slowly weaves more, because steering on the gaps alone can't see the robot's heading.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const WB = 0.12, RW = 0.14, COR = 0.30, VMX = 0.5; // m
+const S = { rule: 'nudge', nudge: 25, base: 150, kp: 4, mis: 0.02, runs: [], pauseT: 0, run: true, x: 0, y: 0, th: 0.12, vl: 0, vr: 0, trail: [], flips: 0, lastSign: 0, hits: 0, dist: 0, corr: 0 };
+const gaps = () => { const c = Math.cos(S.th); const half = RW / 2; return { L: (COR / 2 + S.x - half) / Math.max(0.3, c) * 100, R: (COR / 2 - S.x - half) / Math.max(0.3, c) * 100 }; }; // cm
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+Kit.choice(ctl, 'Rule', [['nudge', 'Nudge (dead band)'], ['bang', 'Always correct'], ['prop', 'Proportional']], 'nudge', v => { S.rule = v; restart(); sync(); });
+const bRun = SC.button(ctl, '⏸ Pause', () => { S.run = !S.run; bRun.textContent = S.run ? '⏸ Pause' : '▶ Drive'; });
+SC.button(ctl, '↗ Push it off-centre', () => { S.x = (Math.random() < 0.5 ? -1 : 1) * 0.04; S.th = (Math.random() - 0.5) * 0.3; });
+const sN = SC.slider(ctl, { label: 'NUDGE', min: 0, max: 80, step: 1, value: S.nudge, format: v => String(v), onInput: v => S.nudge = v });
+const sK = SC.slider(ctl, { label: 'Kp', min: 0, max: 20, step: 0.5, value: S.kp, format: v => String(v), onInput: v => S.kp = v });
+SC.slider(ctl, { label: 'Motor mismatch', min: -10, max: 10, step: 1, value: 2, format: v => (v > 0 ? 'right +' : v < 0 ? 'left +' : '') + Math.abs(v) + '%', onInput: v => S.mis = v / 100 });
+function sync() { sN.closest('label').style.display = S.rule === 'prop' ? 'none' : ''; sK.closest('label').style.display = S.rule === 'prop' ? '' : 'none'; }
+function restart(rand) { Object.assign(S, { x: rand ? (Math.random() - 0.5) * 0.06 : 0.02, y: 0, th: rand ? (Math.random() - 0.5) * 0.2 : 0.06, trail: [], flips: 0, lastSign: 0, hits: 0, dist: 0, pauseT: 0 }); }
+const RUN = 1.8; // one straight of 6 maze squares
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.72 : 1.9, (w, h) => { L = { w, h, tall: w < 600 }; });
+
+/* ---------- 4. step ---------- */
+function control() {
+  const g = gaps(), nearL = g.L < 5, nearR = g.R < 5;
+  let corr = 0;
+  if (S.rule === 'nudge') { if (nearL && !nearR) corr = S.nudge; if (nearR && !nearL) corr = -S.nudge; }
+  else if (S.rule === 'bang') corr = g.L < g.R ? S.nudge : -S.nudge;
+  else corr = Math.max(-60, Math.min(60, S.kp * (g.R - g.L)));  // constrain(corr, -60, 60)
+  return { corr, nearL, nearR, g };
+}
+SC.loop(dt => {
+  if (S.run && S.pauseT > 0) { S.pauseT -= dt; if (S.pauseT <= 0) restart(true); }
+  else if (S.run) for (let i = 0; i < 10; i++) {
+    if (S.y >= RUN) { S.runs.unshift([S.rule, S.rule === 'prop' ? 'Kp ' + S.kp : 'NUDGE ' + S.nudge, S.hits, (S.flips / Math.max(0.3, S.dist)).toFixed(1)]); S.runs = S.runs.slice(0, 6); S.pauseT = 1.2; break; }
+    const d = dt / 10, k = control(); S.corr = k.corr;
+    const pl = S.base + k.corr, pr = S.base - k.corr;
+    const tl = VMX * pl / 255, tr = VMX * pr / 255 * (1 + S.mis);
+    S.vl += (tl - S.vl) * Math.min(1, d / 0.03); S.vr += (tr - S.vr) * Math.min(1, d / 0.03);
+    const v = (S.vl + S.vr) / 2, om = (S.vr - S.vl) / WB; // om > 0 turns left
+    S.th += om * d; S.y += v * Math.cos(S.th) * d; S.x -= v * Math.sin(S.th) * d; S.dist += v * d;
+    const lim = COR / 2 - RW / 2;
+    if (S.x < -lim) { S.x = -lim; S.th *= -0.3; S.hits++; } if (S.x > lim) { S.x = lim; S.th *= -0.3; S.hits++; }
+    const sg = Math.sign(k.corr); if (sg && sg !== S.lastSign) { S.flips++; S.lastSign = sg; }
+    const last = S.trail[S.trail.length - 1]; if (!last || S.y - last[1] > 0.005) { S.trail.push([S.x, S.y]); if (S.trail.length > 800) S.trail.shift(); }
+  }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  // the corridor runs left → right on wide screens and bottom → top on phones
+  const span = tall ? h - 30 : w - 40, across = tall ? w * 0.9 : h * 0.8, sc = Math.min(across / (COR + 0.06), span / 1.6);
+  const camY = S.y - 1.6 * 0.25;
+  const P = tall ? (x, y) => [w / 2 + x * sc, h - 16 - (y - camY) * sc] : (x, y) => [20 + (y - camY) * sc, h / 2 + x * sc];
+  // walls and the 5 cm zones
+  const lim = COR / 2;
+  const band = (x1, x2, colr) => { const a = P(x1, camY - 0.1), b = P(x2, camY + 2); c.fillStyle = colr; c.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); };
+  band(-lim, lim, '#181f2e');
+  band(-lim, -lim + 0.05 + RW / 2, 'rgba(255,93,115,.06)'); band(lim - 0.05 - RW / 2, lim, 'rgba(255,93,115,.06)');
+  band(-lim - 0.03, -lim, '#5c667f'); band(lim, lim + 0.03, '#5c667f');
+  // square joints every 30 cm
+  for (let y = Math.ceil((camY - 0.1) / 0.3) * 0.3; y < camY + 2; y += 0.3) { const a = P(-lim - 0.03, y), b = P(lim + 0.03, y); c.strokeStyle = '#2a3348'; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); }
+  // trail
+  c.strokeStyle = T.accent; c.lineWidth = 2; c.beginPath(); S.trail.forEach(([x, y], i) => i ? c.lineTo(...P(x, y)) : c.moveTo(...P(x, y))); c.stroke();
+  // robot
+  const k = control(), [rx, ry] = P(S.x, S.y), rl = 0.16 * sc, rw = RW * sc;
+  const F = tall ? [-Math.sin(S.th), -Math.cos(S.th)] : [Math.cos(S.th), -Math.sin(S.th)]; // screen unit vector of "forward"
+  const Lf = tall ? [-Math.cos(S.th), Math.sin(S.th)] : [-Math.sin(S.th), -Math.cos(S.th)]; // screen unit vector of "left"
+  const pt = (f, l) => [rx + F[0] * f + Lf[0] * l, ry + F[1] * f + Lf[1] * l];
+  c.fillStyle = '#2b3243'; c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath();
+  [[rl / 2, rw / 2], [rl / 2, -rw / 2], [-rl / 2, -rw / 2], [-rl / 2, rw / 2]].forEach(([f, l], i) => { const q = pt(f, l); i ? c.lineTo(...q) : c.moveTo(...q); }); c.closePath(); c.fill(); c.stroke();
+  const tri = [pt(rl / 2, 0), pt(rl / 2 - 10, 6), pt(rl / 2 - 10, -6)]; c.fillStyle = T.warn; c.beginPath(); tri.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.fill();
+  // near IR modules (behind the wheels) light up when they trip
+  [[k.nearL, 1], [k.nearR, -1]].forEach(([on, s]) => { const q = pt(-rl * 0.25, s * rw / 2); c.fillStyle = on ? T.bad : '#1b5e3b'; c.beginPath(); c.arc(q[0], q[1], 5, 0, 7); c.fill();
+    if (on) { const e = pt(-rl * 0.25, s * (rw / 2 + 0.05 * sc)); c.strokeStyle = 'rgba(255,93,115,.6)'; c.beginPath(); c.moveTo(...q); c.lineTo(...e); c.stroke(); } });
+  // wheels: speed shown by colour
+  SC.text(c, 10, 14, `corr = ${Math.round(S.corr)}   left wheel ${Math.round(S.base + S.corr)} · right wheel ${Math.round(S.base - S.corr)}`, { color: T.dim, font: '11px system-ui' });
+  if (S.hits) SC.text(c, w - 10, 14, `wall touches: ${S.hits}`, { align: 'right', color: T.bad, font: 'bold 11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const k = control(), perM = S.dist > 0.3 ? S.flips / S.dist : 0;
+  Kit.readouts([['Left gap', k.g.L.toFixed(1) + ' cm'], ['Right gap', k.g.R.toFixed(1) + ' cm'], ['corr', Math.round(k.corr)], ['Heading', (S.th * 180 / Math.PI).toFixed(1) + '°'], ['Steering flips/m', perM.toFixed(1)], ['Wall touches', S.hits]]);
+  const code = S.rule === 'prop' ? ['<span class="kw">float</span> error = right - left;        <span class="cm">// cm, from the Sharp sensors</span>', `<span class="kw">int</span> corr = Kp * error;            <span class="cm">// Kp = ${S.kp}</span>`, '<span class="fn">motor</span>(PWML, LA, LB, BASE + corr);', '<span class="fn">motor</span>(PWMR, RA, RB, BASE + trim - corr);']
+    : S.rule === 'bang' ? ['<span class="cm">// always correct: no dead band</span>', `<span class="kw">int</span> corr = (left &lt; right) ? NUDGE : -NUDGE;  <span class="cm">// NUDGE = ${S.nudge}</span>`, '<span class="fn">motor</span>(PWML, LA, LB, BASE + corr);', '<span class="fn">motor</span>(PWMR, RA, RB, BASE + trim - corr);']
+    : ['<span class="kw">bool</span> nearL = !(PINC &amp; (<span class="num">1</span> &lt;&lt; PC3)); <span class="kw">bool</span> nearR = !(PINB &amp; (<span class="num">1</span> &lt;&lt; PB3));', `<span class="kw">int</span> corr = <span class="num">0</span>;  <span class="cm">// NUDGE = ${S.nudge}</span>`, '<span class="kw">if</span> (nearL &amp;&amp; !nearR) corr = NUDGE;', '<span class="kw">if</span> (nearR &amp;&amp; !nearL) corr = -NUDGE;', '<span class="fn">motor</span>(PWML, LA, LB, BASE + corr);', '<span class="fn">motor</span>(PWMR, RA, RB, BASE + trim - corr);'];
+  const ch = code.join(''); if ($('code')._h !== ch) { $('code').innerHTML = code.map(l => `<span class="ln">${l}</span>`).join(''); $('code')._h = ch; }
+  let t;
+  if (S.rule === 'nudge') {
+    if (S.nudge < 6 && S.hits) t = `<b>NUDGE = ${S.nudge} is too small.</b> The correction can't beat the motor mismatch, so the robot keeps touching the wall. Raise NUDGE.`;
+    else if (S.nudge > 55) t = `<b>NUDGE = ${S.nudge} is very big.</b> Each nudge swerves the robot hard across the dead band. It still works, but the path is jerky. Try 20–35.`;
+    else t = k.nearL ? '<b>Left near module tripped</b> (wall under 5 cm): corr = +NUDGE, so the left wheel speeds up and the robot steers right, back to the middle.' : k.nearR ? '<b>Right near module tripped:</b> corr = −NUDGE, so the right wheel speeds up and the robot steers left.' :
+      `<b>Both walls more than 5 cm away: the dead band.</b> corr = 0, so the robot just drives straight. Corrections only happen near a wall, which is why it doesn't zigzag (${(S.dist > 0.3 ? S.flips / S.dist : 0).toFixed(1)} steering changes per metre).`;
+  } else if (S.rule === 'bang') t = `<b>Always correct, no dead band.</b> The robot steers away from whichever wall is closer, every single moment. In the middle the closer wall keeps swapping, so the steering flips back and forth: <b>${perM.toFixed(1)} flips per metre</b>. That zigzag is what the dead band in the nudge rule removes.`;
+  else t = S.kp === 0 ? 'Kp = 0 means no correction at all: the motor mismatch slowly steers the robot into a wall.' : `<b>Proportional steering</b> (Option B): the bigger the difference between the two gaps, the harder it steers. error = ${k.g.R.toFixed(1)} − ${k.g.L.toFixed(1)} = ${(k.g.R - k.g.L).toFixed(1)} cm, so corr = ${S.kp} × that = ${Math.round(k.corr)}. Smooth when Kp is right; raise Kp too far and it starts to weave.`;
+  Kit.explain(t);
+  const names = { nudge: 'Nudge', bang: 'Always correct', prop: 'Proportional' };
+  Kit.table($('tbl'), ['Last runs (1.8 m)', 'Setting', 'Wall touches', 'Steering flips / m'], S.runs.length ? S.runs.map(r => [names[r[0]], r[1], r[2], r[3]]) : [['–', 'finish a 1.8 m run to compare', '', '']], 0);
+}
+sync(); restart();

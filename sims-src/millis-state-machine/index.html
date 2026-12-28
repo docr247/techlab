@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>State Machines and millis() | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Run the same robot twice: once written with delay(), once as an IDLE → DRIVE → TURN → FINISH state machine with millis(). Watch which one turns in time, stops on the black square, and notices a quick press of STOP.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#m2">← MTE 3123 course page</a>
+  <h1>State Machines and millis()</h1>
+  <p class="sub">Run the same robot twice: once written with delay(), once as an IDLE → DRIVE → TURN → FINISH state machine with millis(). Watch which one turns in time, stops on the black square, and notices a quick press of STOP.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="Two top-down robot runs side by side along an L-shaped course with a wall and a black finish square; the left robot uses delay and only checks its sensors at the dots, the right robot is a millis state machine"></canvas>
+      
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px">
+<pre class="code" id="codeA"></pre><pre class="code" id="codeB"></pre></div>
+
+    </section>
+  </div>
+  <aside>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Explain why delay() makes a robot blind: nothing is checked until the delay ends.</li>
+<li>Time a wait with millis(): remember t0, then test millis() − t0 ≥ the wait on every pass of loop().</li>
+<li>Describe the robot as states and transitions: IDLE, DRIVE, TURN, FINISH.</li>
+<li>Follow the three rules: no delay() in the machine, change state in one place (and set the timer there), show the state.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>millis() counts milliseconds since reset. Use an <code>unsigned long</code> for t0.<br>
+At 30 cm/s the robot moves 3 cm every 100 ms, so delay(300) means 9 cm driven blind.<br>
+A state-machine loop() with no delays runs thousands of times a second, so it checks every sensor every millisecond or so.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>Both robots drive at a steady 30 cm/s and turn on the spot. The delay() robot only looks at its sensors (and the STOP button) at the yellow dots, after each delay ends.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const V = 30, WALL = 140, SQ = [68, 80], END = 100, TURN_MS = 420; // cm/s, course in cm
+const S = { dly: 300, run: false, stopUntil: -1, t: 0, A: null, B: null };
+function robot() { return { x: 10, y: 10, th: 0, leg: 1, state: 'IDLE', wait: 0, turnLeft: 0, checks: [], done: '', loops: 0, t0: 0 }; }
+function reset() { S.A = robot(); S.B = robot(); S.t = 0; S.stopUntil = -1; S.run = false; }
+reset();
+const onBlack = r => r.leg === 2 && r.y >= SQ[0] && r.y <= SQ[1];
+const wallAhead = r => r.leg === 1 ? WALL - r.x < 15 : END - r.y < 15;
+const stopPressed = () => S.t < S.stopUntil;
+function move(r, dt) {
+  if (r.state === 'DRIVE') { if (r.leg === 1) r.x = Math.min(WALL - 5, r.x + V * dt); else r.y = Math.min(END - 5, r.y + V * dt);
+    if ((r.leg === 1 && r.x >= WALL - 5) || (r.leg === 2 && r.y >= END - 5)) { r.state = 'CRASH'; r.done = 'hit the wall'; } }
+  if (r.state === 'TURN') { r.th = Math.min(Math.PI / 2, r.th + (Math.PI / 2) / (TURN_MS / 1000) * dt); }
+}
+/* delay() version: drive(); delay(D); then check STOP, black floor and the wall, once */
+function stepA(r, dt) {
+  if (r.state === 'IDLE') { r.state = 'DRIVE'; r.wait = S.dly / 1000; return; }
+  if (r.state === 'FINISH' || r.state === 'CRASH' || r.state === 'STOPPED') return;
+  move(r, dt); r.wait -= dt;
+  if (r.wait > 0) return;
+  if (r.state === 'TURN') { r.state = 'DRIVE'; r.leg = 2; r.th = Math.PI / 2; r.wait = S.dly / 1000; return; } // delay(TURN_MS) is over
+  r.checks.push([r.x, r.y]);
+  if (stopPressed()) { r.state = 'STOPPED'; r.done = 'saw STOP'; return; }
+  if (onBlack(r)) { r.state = 'FINISH'; r.done = 'stopped on black'; return; }
+  if (r.leg === 1 && wallAhead(r)) { r.state = 'TURN'; r.wait = TURN_MS / 1000; return; }
+  r.wait = S.dly / 1000;
+}
+/* state-machine version: loop() runs every millisecond and checks everything each time */
+function stepB(r, dt) {
+  r.loops += Math.round(dt * 8000);
+  switch (r.state) {
+    case 'IDLE': r.state = 'DRIVE'; break;
+    case 'DRIVE': move(r, dt);
+      if (stopPressed()) { r.state = 'STOPPED'; r.done = 'saw STOP'; }
+      else if (onBlack(r)) { r.state = 'FINISH'; r.done = 'stopped on black'; }
+      else if (r.leg === 1 && wallAhead(r)) { r.state = 'TURN'; r.t0 = S.t; }
+      break;
+    case 'TURN': move(r, dt); if (stopPressed()) { r.state = 'STOPPED'; r.done = 'saw STOP'; }
+      else if ((S.t - r.t0) * 1000 >= TURN_MS) { r.state = 'DRIVE'; r.leg = 2; r.th = Math.PI / 2; } break;
+  }
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const bRun = SC.button(ctl, '▶ Start both', () => { if (!S.run && S.A.done && S.B.done) reset(); S.run = !S.run; bRun.textContent = S.run ? '⏸ Pause' : '▶ Start both'; });
+SC.button(ctl, '🛑 Quick press of STOP (150 ms)', () => { S.stopUntil = S.t + 0.15; S.pressAt = S.t; });
+SC.button(ctl, '⟲ Reset', () => { reset(); bRun.textContent = '▶ Start both'; });
+SC.slider(ctl, { label: 'delay() length', min: 50, max: 600, step: 10, value: S.dly, format: v => v + ' ms', onInput: v => S.dly = v });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.62 : 1.9, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, panels: tall ? [[0, 0, w, h / 2], [0, h / 2, w, h / 2]] : [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]] };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  if (S.run) { const n = 20; for (let i = 0; i < n; i++) { const d = dt / n; S.t += d; stepA(S.A, d); stepB(S.B, d); }
+    if (['FINISH', 'CRASH', 'STOPPED'].includes(S.A.state) && ['FINISH', 'CRASH', 'STOPPED'].includes(S.B.state)) { S.run = false; bRun.textContent = '▶ Run again'; } }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function course(c, P, k) {
+  c.fillStyle = '#181f2e'; c.beginPath(); const a = P(0, 0), b = P(140, 20), d = P(110, 105);
+  c.fillRect(a[0], b[1], b[0] - a[0], a[1] - b[1]); const e = P(112, 0), f = P(140, 105); c.fillRect(e[0], f[1], f[0] - e[0], e[1] - f[1]);
+  c.fillStyle = '#5c667f'; const w1 = P(WALL, 0), w2 = P(WALL + 4, 20); c.fillRect(w1[0], w2[1], w2[0] - w1[0], w1[1] - w2[1]);
+  const w3 = P(112, END), w4 = P(140, END + 4); c.fillRect(w3[0], w4[1], w4[0] - w3[0], w3[1] - w4[1]);
+  c.fillStyle = '#05070b'; const s1 = P(112, SQ[0]), s2 = P(140, SQ[1]); c.fillRect(s1[0], s2[1], s2[0] - s1[0], s1[1] - s2[1]);
+  c.strokeStyle = '#3a4560'; c.strokeRect(s1[0], s2[1], s2[0] - s1[0], s1[1] - s2[1]);
+}
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  [[S.A, 'delay() version', T.bad], [S.B, 'millis() state machine', T.good]].forEach(([r, title, tc], k) => {
+    const [px, py, pw, ph] = L.panels[k], sc = Math.min((pw - 30) / 150, (ph - 56) / 108), ox = px + (pw - 150 * sc) / 2 + 3 * sc, oy = py + ph - 14;
+    const P = (x, y) => [ox + x * sc, oy - y * sc];
+    SC.text(c, px + 12, py + 16, title, { font: 'bold 13px system-ui', color: tc });
+    course(c, P);
+    // sensor checks of the delay robot
+    if (k === 0) r.checks.forEach(([x, y]) => { const q = P(x, y); c.fillStyle = T.warn; c.beginPath(); c.arc(q[0], q[1], 3, 0, 7); c.fill(); });
+    // robot
+    const [rx, ry] = P(r.x, r.y), rs = 12 * sc;
+    c.save(); c.translate(rx, ry); c.rotate(-r.th);
+    c.fillStyle = r.state === 'CRASH' ? T.bad : '#2b3243'; c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); c.roundRect(-rs * 0.6, -rs * 0.5, rs * 1.2, rs, 4); c.fill(); c.stroke();
+    c.fillStyle = T.warn; c.beginPath(); c.moveTo(rs * 0.6, 0); c.lineTo(rs * 0.3, -rs * 0.2); c.lineTo(rs * 0.3, rs * 0.2); c.fill(); c.restore();
+    // status line
+    const blind = k === 0 && (r.state === 'DRIVE' || r.state === 'TURN') && r.wait > 0;
+    const status = k === 0 ? (r.done || (r.state === 'TURN' ? `inside delay(${TURN_MS}) · turning` : blind ? `inside delay(${S.dly}) · blind` : r.state)) : (r.done || 'state = ' + r.state);
+    SC.text(c, px + pw - 12, py + 16, status, { align: 'right', color: r.done ? (r.done.includes('black') || r.done.includes('STOP') ? T.good : T.bad) : T.dim, font: '12px system-ui' });
+    if (k === 1 && S.run) SC.text(c, px + pw - 12, py + 33, `loop() ran ${r.loops.toLocaleString('en')} times`, { align: 'right', color: T.dim, font: '11px system-ui' });
+    if (stopPressed() && S.run) SC.text(c, px + 12, py + 33, 'STOP is pressed now', { color: T.bad, font: 'bold 11px system-ui' });
+  });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+const lines = {
+  A: ['<span class="cm">// delay() version</span>', '<span class="fn">drive</span>(); <span class="fn">delay</span>(<span class="num">D</span>);', '<span class="kw">if</span> (stopPressed()) <span class="fn">stopBoth</span>();', '<span class="kw">if</span> (floorBlack()) <span class="fn">stopBoth</span>();', '<span class="kw">if</span> (wallAhead()) {', '  <span class="fn">startTurn</span>(); <span class="fn">delay</span>(TURN_MS);', '}'],
+  B: ['<span class="cm">// state machine</span>', '<span class="kw">case</span> DRIVE: <span class="fn">drive</span>();', '  <span class="kw">if</span> (floorBlack()) state = FINISH;', '  <span class="kw">else if</span> (wallAhead()) {', '    <span class="fn">startTurn</span>(); t0 = <span class="fn">millis</span>(); state = TURN; }', '<span class="kw">case</span> TURN:', '  <span class="kw">if</span> (<span class="fn">millis</span>() - t0 &gt;= TURN_MS) state = DRIVE;']
+};
+function explain() {
+  const A = S.A, B = S.B, cur = { A: A.state === 'TURN' ? 5 : A.state === 'DRIVE' ? 1 : -1, B: B.state === 'TURN' ? 6 : B.state === 'DRIVE' ? 1 : -1 };
+  ['A', 'B'].forEach(k => { const h = lines[k].map((l, i) => `<span class="ln${i === cur[k] ? ' cur' : ''}">${l.replace('>D<', '>' + S.dly + '<')}</span>`).join(''); const el = $('code' + k); if (el._h !== h) { el.innerHTML = h; el._h = h; } });
+  Kit.readouts([['Time', S.t.toFixed(2) + ' s'], ['delay robot', A.done || A.state], ['millis robot', B.done || B.state], ['Checks (delay)', A.checks.length], ['Checks (millis)', B.loops ? '~' + B.loops.toLocaleString('en') : 0], ['Blind gap', (V * S.dly / 1000).toFixed(1) + ' cm']]);
+  let t;
+  if (A.state === 'IDLE' && !S.run) t = `Press <b>Start both</b>. Both robots run the same course: drive to the wall, turn left for ${TURN_MS} ms, then stop on the black square. The only difference is how they wait.`;
+  else if (!S.run && (A.done || B.done)) {
+    t = `<b>delay() robot: ${A.done || 'still going'}. State machine: ${B.done || 'still going'}.</b> `;
+    if (A.done === 'hit the wall') t += `With delay(${S.dly}) it drives ${(V * S.dly / 1000).toFixed(0)} cm between checks, so it saw the wall too late. `;
+    else if (A.done === 'stopped on black' && B.done === 'stopped on black') t += `This time a dot happened to land on the square. Try a longer delay: the square is only ${SQ[1] - SQ[0]} cm deep. `;
+    else if (A.done !== 'saw STOP' && B.done === 'saw STOP') t += 'The STOP press was shorter than the delay, so the delay() robot never saw it. ';
+    t += 'The state machine checks everything on every pass of loop(), so nothing slips between checks.';
+  } else t = `The delay() robot only looks at its sensors at the <b>yellow dots</b>: ${(V * S.dly / 1000).toFixed(1)} cm apart at 30 cm/s. Between them it is inside delay() and can't react. The state machine's loop() never waits, so it checks thousands of times a second. Try a quick press of STOP now.`;
+  Kit.explain(t);
+}
+
+</script>
+</body>
+</html>

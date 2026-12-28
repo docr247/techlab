@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigate the Maze: The Open-Path Rule | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Step the robot through a MicroMaze one square at a time. At each square's centre it reads its walls and picks the first open path in the order left, ahead, right, until the floor sensor sees the black finish square.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#m4">← MTE 3123 course page</a>
+  <h1>Navigate the Maze: The Open-Path Rule</h1>
+  <p class="sub">Step the robot through a MicroMaze one square at a time. At each square's centre it reads its walls and picks the first open path in the order left, ahead, right, until the floor sensor sees the black finish square.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="A top-down 6 by 6 maze with a robot that moves one square at a time, showing which of its left, front and right sides are open and which way it decides to go"></canvas>
+      
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+
+    </section>
+  </div>
+  <aside>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Follow one rule in every square: drive to the centre, stop, read the walls, decide.</li>
+<li>State the open-path rule: left if it's open, otherwise ahead, otherwise right.</li>
+<li>Explain why the rule always reaches the finish in MicroMaze (no dead ends, every wall joined to the outside).</li>
+<li>Predict the robot's next move from its three readings.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>Each square is 30 cm, and the maze is 6 × 6 squares.<br>
+Readings: left from the far left IR (A0), ahead from the ultrasonic, right from the far right IR (A1).<br>
+This is the left-hand rule: keep a hand on the left wall and you will always get out, as long as the walls are all connected.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>The robot is shown jumping cleanly from centre to centre and turning exactly 90°. On the real robot each move is a DRIVE then a TURN state, timed with millis() as in M2.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const N = 6, DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // up, right, down, left (y grows upwards)
+const S = { maze: null, r: null, run: false, speed: 1, t: 0, phase: 'ready', hist: [], rule: 'left', steps: 0, decision: null, anim: 0 };
+// walls: w[x][y] = [up, right, down, left] true = wall
+function genMaze() {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const w = Array.from({ length: N }, () => Array.from({ length: N }, () => [true, true, true, true]));
+    const seen = Array.from({ length: N }, () => Array(N).fill(false)), st = [[0, 0]]; seen[0][0] = true;
+    while (st.length) { // depth-first carve: a perfect maze, so every wall is joined to the outside
+      const [x, y] = st[st.length - 1], nb = [0, 1, 2, 3].filter(d => { const nx = x + DIRS[d][0], ny = y + DIRS[d][1]; return nx >= 0 && ny >= 0 && nx < N && ny < N && !seen[nx][ny]; });
+      if (!nb.length) { st.pop(); continue; }
+      const d = nb[Math.floor(Math.random() * nb.length)], nx = x + DIRS[d][0], ny = y + DIRS[d][1];
+      w[x][y][d] = false; w[nx][ny][(d + 2) % 4] = false; seen[nx][ny] = true; st.push([nx, ny]);
+    }
+    removeDeadEnds(w);
+    const fin = [N - 1 - Math.floor(Math.random() * 2), N - 1 - Math.floor(Math.random() * 2)];
+    const sim = walk(w, fin, 'left');
+    const dead = [].concat(...w.map(col => col.map(c => c.filter(Boolean).length >= 3))).filter(Boolean).length;
+    if (sim.ok && walk(w, fin, 'right').ok && dead === 0 && sim.steps > 14) return { w, fin };
+  }
+  return null;
+}
+function wallsConnected(w) { // every wall segment must still touch the outside (no islands)
+  const key = (x, y) => x + ',' + y, adj = {}, add = (a, b) => { (adj[a] = adj[a] || []).push(b); (adj[b] = adj[b] || []).push(a); };
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { if (w[x][y][0]) add(key(x, y + 1), key(x + 1, y + 1)); if (w[x][y][1]) add(key(x + 1, y), key(x + 1, y + 1)); }
+  for (let i = 0; i < N; i++) { add(key(i, 0), key(i + 1, 0)); add(key(0, i), key(0, i + 1)); }
+  const start = key(0, 0), seen = new Set([start]), q = [start];
+  while (q.length) { const a = q.pop(); (adj[a] || []).forEach(b => { if (!seen.has(b)) { seen.add(b); q.push(b); } }); }
+  return Object.keys(adj).every(k => seen.has(k));
+}
+function removeDeadEnds(w) {
+  for (let pass = 0; pass < 3; pass++) for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
+    if (w[x][y].filter(Boolean).length < 3) continue;
+    const opts = [0, 1, 2, 3].filter(d => w[x][y][d] && x + DIRS[d][0] >= 0 && y + DIRS[d][1] >= 0 && x + DIRS[d][0] < N && y + DIRS[d][1] < N).sort(() => Math.random() - 0.5);
+    for (const d of opts) { const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
+      w[x][y][d] = false; w[nx][ny][(d + 2) % 4] = false;
+      if (wallsConnected(w)) break; w[x][y][d] = true; w[nx][ny][(d + 2) % 4] = true; }
+  }
+}
+const order = rule => rule === 'left' ? [3, 0, 1] : [1, 0, 3]; // relative turns: left = -1 (3), ahead = 0, right = +1
+function walk(w, fin, rule) { let x = 0, y = 0, h = 0, steps = 0; while (steps < 200) { if (x === fin[0] && y === fin[1]) return { ok: true, steps }; const d = order(rule).map(t => (h + t) % 4).find(d => !w[x][y][d]); if (d === undefined) return { ok: false }; h = d; x += DIRS[d][0]; y += DIRS[d][1]; steps++; } return { ok: false }; }
+function newMaze() { S.maze = genMaze(); S.r = { x: 0, y: 0, h: 0, px: 0, py: 0, ph: 0 }; S.hist = [[0, 0]]; S.steps = 0; S.phase = 'ready'; S.decision = null; S.anim = 1; }
+newMaze();
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.button(ctl, '⏭ One square', () => { S.run = false; bRun.textContent = '▶ Run'; step(); });
+const bRun = SC.button(ctl, '▶ Run', () => { S.run = !S.run; bRun.textContent = S.run ? '⏸ Pause' : '▶ Run'; });
+SC.button(ctl, '🎲 New maze', () => { newMaze(); S.run = false; bRun.textContent = '▶ Run'; });
+SC.button(ctl, '⟲ Back to start', () => { S.r = { x: 0, y: 0, h: 0, px: 0, py: 0, ph: 0 }; S.hist = [[0, 0]]; S.steps = 0; S.phase = 'ready'; S.decision = null; S.anim = 1; });
+Kit.choice(ctl, 'Rule', [['left', 'left first'], ['right', 'right first']], 'left', v => S.rule = v);
+function step() {
+  if (S.phase === 'finish' || S.anim < 1) return;
+  const r = S.r, w = S.maze.w[r.x][r.y], rel = { L: w[(r.h + 3) % 4], A: w[r.h], R: w[(r.h + 1) % 4] };
+  const pick = order(S.rule).find(t => !w[(r.h + t) % 4]);
+  S.decision = { open: { L: !rel.L, A: !rel.A, R: !rel.R }, pick: pick === 3 ? 'left' : pick === 0 ? 'ahead' : 'right' };
+  r.px = r.x; r.py = r.y; r.ph = r.h; r.h = (r.h + pick) % 4; r.x += DIRS[r.h][0]; r.y += DIRS[r.h][1];
+  S.hist.push([r.x, r.y]); S.steps++; S.anim = 0;
+}
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.64 : 1.7, (w, h) => {
+  const tall = w < 600, size = tall ? Math.min(w - 20, h * 0.66) : Math.min(h - 30, w * 0.55);
+  L = { w, h, tall, size, mx: tall ? (w - size) / 2 : 20, my: tall ? 10 : (h - size) / 2, panel: tall ? [10, size + 18, w - 20, h - size - 26] : [size + 50, 20, w - size - 70, h - 40] };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  if (S.anim < 1) { S.anim = Math.min(1, S.anim + dt * 1.6); if (S.anim >= 1) { const f = S.maze.fin; if (S.r.x === f[0] && S.r.y === f[1]) S.phase = 'finish'; } }
+  else if (S.run && S.phase !== 'finish') { S.t += dt; if (S.t > 0.35) { S.t = 0; step(); } }
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall, size, mx, my } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const cs = size / N, P = (x, y) => [mx + x * cs, my + size - y * cs]; // cell corner (x,y) bottom-left
+  const C = (x, y) => [mx + (x + 0.5) * cs, my + size - (y + 0.5) * cs];
+  c.fillStyle = '#181f2e'; c.fillRect(mx, my, size, size);
+  const f = S.maze.fin, fp = P(f[0], f[1] + 1); c.fillStyle = '#05070b'; c.fillRect(fp[0] + 2, fp[1] + 2, cs - 4, cs - 4);
+  SC.text(c, C(...f)[0], C(...f)[1], 'FINISH', { align: 'center', color: T.dim, font: '10px system-ui' });
+  const sp = C(0, 0); SC.text(c, sp[0], sp[1] + cs * 0.32, 'start', { align: 'center', color: T.dim, font: '10px system-ui' });
+  // visited path
+  c.strokeStyle = 'rgba(76,201,240,.45)'; c.lineWidth = 3; c.beginPath(); S.hist.forEach(([x, y], i) => { const q = C(x, y); i ? c.lineTo(...q) : c.moveTo(...q); }); c.stroke();
+  // walls
+  c.strokeStyle = '#a9b3c9'; c.lineWidth = 4; c.lineCap = 'round';
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { const ww = S.maze.w[x][y], a = P(x, y), b = P(x + 1, y + 1);
+    if (ww[0]) { c.beginPath(); c.moveTo(a[0], b[1]); c.lineTo(b[0], b[1]); c.stroke(); } if (ww[1]) { c.beginPath(); c.moveTo(b[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+    if (ww[2]) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], a[1]); c.stroke(); } if (ww[3]) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(a[0], b[1]); c.stroke(); } }
+  // robot, animated: turn first, then drive
+  const r = S.r, k = S.anim, turnK = Math.min(1, k * 2.5), driveK = Math.max(0, (k - 0.4) / 0.6);
+  const p0 = C(r.px, r.py), p1 = C(r.x, r.y), x = p0[0] + (p1[0] - p0[0]) * driveK, y = p0[1] + (p1[1] - p0[1]) * driveK;
+  let dh = r.h - r.ph; if (dh > 2) dh -= 4; if (dh < -2) dh += 4; const hd = (r.ph + dh * turnK) * Math.PI / 2;
+  c.save(); c.translate(x, y); c.rotate(hd);
+  c.fillStyle = '#2b3243'; c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); c.roundRect(-cs * 0.22, -cs * 0.25, cs * 0.44, cs * 0.5, 5); c.fill(); c.stroke();
+  c.fillStyle = T.warn; c.beginPath(); c.moveTo(0, -cs * 0.3); c.lineTo(-cs * 0.1, -cs * 0.14); c.lineTo(cs * 0.1, -cs * 0.14); c.fill();
+  // the three readings, drawn from the decision just made
+  if (S.decision && k < 1) { const o = S.decision.open;
+    [['L', -1, 0], ['A', 0, -1], ['R', 1, 0]].forEach(([s, dx, dy]) => { c.strokeStyle = o[s] ? T.good : T.bad; c.lineWidth = 2; c.beginPath(); c.moveTo(dx * cs * 0.22, dy * cs * 0.25); c.lineTo(dx * cs * 0.48, dy * cs * 0.48); c.stroke(); }); }
+  c.restore();
+  // decision panel
+  const [bx, by, bw, bh] = L.panel;
+  Kit.box(c, bx, by, bw, bh, 'At this square');
+  const d = S.decision, rowsY = by + 34;
+  [['Left (far IR A0)', 'L'], ['Ahead (ultrasonic)', 'A'], ['Right (far IR A1)', 'R']].forEach(([n, s], i) => {
+    const yy = rowsY + i * (tall ? 20 : 26), open = d ? d.open[s] : null;
+    SC.text(c, bx + 10, yy, n, { color: T.dim, font: (tall ? '11px' : '12px') + ' system-ui' });
+    SC.text(c, bx + bw - 10, yy, open === null ? '–' : open ? 'open' : 'wall', { align: 'right', color: open === null ? T.dim : open ? T.good : T.bad, font: 'bold 12px system-ui' }); });
+  const dy = rowsY + 3 * (tall ? 20 : 26) + 6;
+  SC.text(c, bx + 10, dy, d ? 'Decision: go ' + d.pick.toUpperCase() : 'Press One square', { color: T.warn, font: 'bold 13px system-ui' });
+  SC.text(c, bx + 10, dy + (tall ? 20 : 24), `squares driven: ${S.steps}`, { color: T.dim, font: '12px system-ui' });
+  if (S.phase === 'finish') SC.text(c, bx + 10, dy + (tall ? 40 : 48), 'Floor sensor: black → FINISH', { color: T.good, font: 'bold 12px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const d = S.decision, r = S.r, best = walk(S.maze.w, S.maze.fin, S.rule);
+  Kit.readouts([['Square', `(${r.x + 1}, ${r.y + 1})`], ['Facing', ['north', 'east', 'south', 'west'][r.h]], ['Squares', S.steps], ['Rule', S.rule + ' first'], ['Run length', best.ok ? best.steps + ' squares' : 'never finishes'], ['State', S.phase === 'finish' ? 'FINISH' : S.anim < 1 ? 'TURN / DRIVE' : 'DECIDE']]);
+  const ord = S.rule === 'left' ? ['openLeft', 'openAhead', 'openRight', 'turnLeft()', 'turnRight()'] : ['openRight', 'openAhead', 'openLeft', 'turnRight()', 'turnLeft()'];
+  const h = [`<span class="kw">if</span> (${ord[0]}) <span class="fn">${ord[3]}</span>;`, `<span class="kw">else if</span> (${ord[1]}) { }          <span class="cm">// keep going</span>`, `<span class="kw">else</span> <span class="fn">${ord[4]}</span>;              <span class="cm">// ${ord[2]} must be open</span>`, '<span class="fn">startSquare</span>();  <span class="cm">// drive to the next centre</span>']
+    .map((l, i) => `<span class="ln${d && ((d.pick === 'ahead' && i === 1) || (d.pick === (S.rule === 'left' ? 'left' : 'right') && i === 0) || (d.pick === (S.rule === 'left' ? 'right' : 'left') && i === 2)) ? ' cur' : ''}">${l}</span>`).join('');
+  if ($('code')._h !== h) { $('code').innerHTML = h; $('code')._h = h; }
+  let t;
+  if (S.phase === 'finish') t = `<b>Finished in ${S.steps} squares.</b> The floor sensor saw the black square, so the machine went to FINISH. The robot never needed a map: it used the same rule in every square. ${S.rule === 'right' ? 'The right-first rule also works here, but it takes a different route.' : 'Try right-first, or a new maze.'}`;
+  else if (!d) t = 'The robot is at the start, facing north. Each press of <b>One square</b> is one full cycle: read the three sides at the centre of the square, decide, turn, then drive to the next centre.';
+  else { const o = d.open, first = S.rule === 'left' ? 'left' : 'right';
+    t = d.pick === first ? `<b>${first[0].toUpperCase() + first.slice(1)} is open</b>, so it turns ${first} straight away, without even looking at the other two. ${first[0].toUpperCase() + first.slice(1)} always wins first.`
+      : d.pick === 'ahead' ? `<b>${first[0].toUpperCase() + first.slice(1)} is a wall, ahead is open:</b> keep going straight into the next square.`
+      : `<b>${first[0].toUpperCase() + first.slice(1)} and ahead are both walls</b>, so the last choice, ${d.pick}, must be open: MicroMaze has no dead ends.`; }
+  Kit.explain(t);
+  Kit.table($('tbl'), ['Left', 'Ahead', 'Right', 'Left-first rule'], [['open', 'any', 'any', 'turn left'], ['wall', 'open', 'any', 'go ahead'], ['wall', 'wall', 'open', 'turn right']],
+    d && S.rule === 'left' ? (d.pick === 'left' ? 0 : d.pick === 'ahead' ? 1 : 2) : -1);
+}
+
+</script>
+</body>
+</html>

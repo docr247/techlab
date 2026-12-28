@@ -174,6 +174,33 @@ window.COURSE = {
     "l20"
    ],
    "hidden": false
+  },
+  {
+   "id": "millis-state-machine",
+   "title": "State machines and millis()",
+   "href": "sims/millis-state-machine/",
+   "lessons": [
+    "m2"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "wall-follow",
+   "title": "Wall following: staying off the walls",
+   "href": "sims/wall-follow/",
+   "lessons": [
+    "m3"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "maze-decisions",
+   "title": "Navigate the maze: the open-path rule",
+   "href": "sims/maze-decisions/",
+   "lessons": [
+    "m4"
+   ],
+   "hidden": false
   }
  ],
  "lessons": [
@@ -1955,7 +1982,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "millis-state-machine"
+   ]
   },
   {
    "id": "m3",
@@ -2014,7 +2043,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "wall-follow"
+   ]
   },
   {
    "id": "m4",
@@ -2073,7 +2104,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "maze-decisions"
+   ]
   },
   {
    "id": "m5",
