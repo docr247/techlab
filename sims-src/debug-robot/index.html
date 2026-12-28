@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Debug Your Robot | Ravi's Tech Lab Sims</title>
+<meta name="description" content="Each run has one hidden fault. Watch the symptom, read what the Serial Monitor shows, pick the most likely cause, then apply the fix and check that the robot now does the run.">
+<style>
+  :root{--bg:#0f1420;--panel:#171e2e;--grid:#222b3f;--ink:#e6ebf5;--dim:#8a96ad;--accent:#4cc9f0;--warn:#ffb703;--good:#80ed99;--bad:#ff5d73}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header{padding:12px 18px 4px} h1{margin:0;font-size:1.35rem} .sub{color:var(--dim);margin:.2em 0 0}
+  .back{color:var(--accent);font-size:13px;text-decoration:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:12px 18px 24px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px}
+  .card+.card{margin-top:12px}
+  .stage{padding:0;overflow:hidden} canvas{display:block;touch-action:manipulation}
+  .legend{display:flex;align-items:center;gap:8px;padding:6px 12px 0;color:var(--dim);font-size:12px}
+  .legend .bar{flex:1;max-width:220px;height:8px;border-radius:4px}
+  .ctl{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:6px 10px 10px}
+  .ctl .sc-slider{flex:1 1 260px;margin:.2em .4em}
+  .sc-btn:disabled{opacity:.4;cursor:not-allowed}
+  h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .readouts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font:13px ui-monospace,monospace}
+  .readouts div{background:var(--bg);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .readouts b{display:block;color:var(--dim);font:11px system-ui;text-transform:uppercase;letter-spacing:.05em}
+  .explain{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0;min-height:5em}
+  .info{margin:10px 0 0;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  .info b{color:var(--accent)}
+  table.tbl{font:12px ui-monospace,monospace;width:100%;border-collapse:collapse;margin-top:10px}
+  table.tbl td,table.tbl th{padding:4px 6px;border-top:1px solid var(--grid);text-align:left;vertical-align:top}
+  table.tbl th{color:var(--dim);font-weight:400} table.tbl tr.cur td{background:rgba(255,183,3,.14)}
+  pre.code{margin:0;font:12.5px/1.6 ui-monospace,monospace;overflow-x:auto}
+  pre.code .ln{display:block;padding:0 6px;border-radius:6px;white-space:pre}
+  pre.code .ln .no{color:#4a5570;display:inline-block;width:1.6em}
+  pre.code .ln.cur{background:rgba(76,201,240,.16);box-shadow:inset 3px 0 var(--accent)}
+  .kw{color:#c792ea}.cm{color:#6b7a99}.num{color:#f78c6c}.fn{color:#82aaff}.reg{color:var(--accent)}.hx{color:var(--warn)}
+  table.bits{border-collapse:separate;border-spacing:3px;font:12px ui-monospace,monospace}
+  table.bits th{color:var(--dim);font-weight:400;font-size:10.5px} table.bits td.n{white-space:nowrap;padding-right:4px}
+  td.bit{width:26px;height:26px;text-align:center;border-radius:6px;background:var(--bg);border:1px solid var(--grid);cursor:pointer}
+  td.bit.one{background:hsl(355,70%,45%);border-color:hsl(355,85%,60%)} td.bit.mk{outline:1px dashed var(--warn);outline-offset:1px}
+  td.bit.flash{box-shadow:0 0 0 3px var(--warn)}
+  details{margin-top:8px;color:var(--dim)} summary{cursor:pointer;color:var(--ink)}
+  details li,details p{color:var(--ink)} details ul{padding-left:20px}
+  code{font-family:ui-monospace,monospace;color:var(--accent)}
+  .choices{display:flex;flex-wrap:wrap;gap:4px}
+  footer{color:var(--dim);font-size:12px;padding:0 18px 18px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="../../#m5">← MTE 3123 course page</a>
+  <h1>Debug Your Robot</h1>
+  <p class="sub">Each run has one hidden fault. Watch the symptom, read what the Serial Monitor shows, pick the most likely cause, then apply the fix and check that the robot now does the run.</p>
+</header>
+<main>
+  <div>
+    <section class="card stage">
+      <canvas id="cv" aria-label="A top-down test arena where a maze robot drives forward, turns right at the wall and drives on, with a Serial Monitor panel, a heartbeat LED and the robot's state"></canvas>
+      
+      <div class="ctl" id="ctl"></div>
+    </section>
+    <section class="card">
+      <p class="explain" id="explain"></p>
+<table class="tbl" id="tbl"></table>
+
+    </section>
+  </div>
+  <aside>
+<section class="card"><h2>What is the cause?</h2><div id="answers" class="choices" style="flex-direction:column;align-items:stretch"></div><p id="score" style="color:var(--dim);font-size:13px;margin:8px 0 0"></p></section>
+
+    <section class="card"><div class="readouts" id="readouts"></div></section>
+    <section class="card">
+      <details open><summary>Learning objectives</summary><ul><li>Follow the four-step method: reproduce, isolate, measure, change one thing (then retest).</li>
+<li>Match common symptoms to their most likely causes: trim, turn time, power, blocking code, sensor wiring, direction bits.</li>
+<li>Use Serial prints (no more than every 100 ms) to measure what the robot believes.</li>
+<li>Retest after every single change.</li>
+</ul></details>
+      <details><summary>Key numbers</summary><p>The test run: drive forward until the ultrasonic reads under 15 cm, spin right for TURN_MS, then drive two squares (60 cm) and stop.<br>
+A heartbeat LED that blinks from the 1 ms tick shows at a glance whether loop() is still running.</p>
+</details>
+      <details><summary>What this sim simplifies</summary><p>Each fault is shown in a simple, clear form. Real faults are often mixed: fix the one that the measurements point to first, then retest.</p></details>
+    </section>
+  </aside>
+</main>
+<footer>Ravi's Tech Lab · Electronics &amp; Embedded Systems Sims</footer>
+
+<script src="sim-core.js" data-inline></script>
+<script>
+SimCore.injectCSS();
+const SC = SimCore, T = SC.theme;
+/* course kit: small helpers shared by the MTE 3123 sims */
+const $ = id => document.getElementById(id);
+const VMAX = 5;
+const col = v => SC.voltColor(v, VMAX);
+if ($('vbar')) $('vbar').style.background = `linear-gradient(90deg,${[0, .2, .4, .6, .8, 1].map(f => col(f * VMAX)).join(',')})`;
+const Kit = {
+  _ex: '', _ro: '',
+  explain(html) { if (html !== this._ex) { $('explain').innerHTML = html; this._ex = html; } },
+  readouts(pairs) { const h = pairs.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join(''); if (h !== this._ro) { $('readouts').innerHTML = h; this._ro = h; } },
+  table(el, head, rows, cur) {
+    const h = (head ? '<tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr>' : '') +
+      rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">` + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('');
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  },
+  choice(parent, label, opts, value, onPick) {
+    const wrap = document.createElement('div'); wrap.className = 'choices';
+    if (label) { const s = document.createElement('span'); s.textContent = label; s.style.cssText = 'color:var(--dim);font-size:13px;align-self:center;margin:0 .3em'; wrap.appendChild(s); }
+    const btns = opts.map(([v, t]) => { const b = SC.button(wrap, t, () => { btns.forEach(x => x.classList.toggle('on', x === b)); onPick(v); }); if (v === value) b.classList.add('on'); return b; });
+    parent.appendChild(wrap); return btns;
+  },
+  box(c, x, y, w, h, title, opt = {}) {
+    c.save(); c.fillStyle = opt.fill || T.panel; c.strokeStyle = opt.stroke || T.grid; c.lineWidth = opt.lw || 1.5;
+    if (opt.glow) { c.shadowColor = opt.stroke || T.warn; c.shadowBlur = 12; }
+    c.beginPath(); c.roundRect(x, y, w, h, opt.r || 7); c.fill(); c.shadowBlur = 0; c.stroke(); c.restore();
+    if (title) SC.text(c, x + 7, y + 13, title, { font: opt.font || 'bold 12px system-ui', color: opt.color || T.ink });
+  },
+  mono: s => `${s}px ui-monospace, monospace`
+};
+/* ---------- 1. state ---------- */
+const FAULTS = [
+  { id: 'veer', sym: 'Veers to one side', ans: 'Motor trim: the left and right OCR values', opts: ['Motor trim: the left and right OCR values', 'Turn time (TURN_MS)', 'Ultrasonic wiring', 'Power dip when the motors start'], serial: 'L=150 R=150 frontCm=', fix: 'Set trim so the faster right wheel gets a smaller OCR value.' },
+  { id: 'turn', sym: 'Turns too far', ans: 'Turn time, or the battery level', opts: ['Turn time, or the battery level', 'Motor trim', 'Bit 6 never set in dirBits', 'A blocking delay()'], serial: 'TURN_MS=640 bat=fresh', fix: 'Test four turns and shorten TURN_MS (or re-tune it for this battery).' },
+  { id: 'reset', sym: 'Restarts whenever the motors start', ans: 'Power: a dip from the battery or wiring', opts: ['Power: a dip from the battery or wiring', 'Timer 0 prescaler changed', 'Motor trim', 'Ultrasonic threshold'], serial: 'boot', fix: 'Fresh batteries, tight battery wiring, and a 470–1000 µF capacitor across the supply.' },
+  { id: 'freeze', sym: 'Freezes in the middle of the run', ans: 'A blocking loop or delay()', opts: ['A blocking loop or delay()', 'Low battery', 'Motor trim', 'Turn time'], serial: 'state=DRIVE', fix: 'Give every wait a timeout (pulseIn(..., 30000) or the TCNT1 > 60000 check) and no delay() in the state machine.' },
+  { id: 'crash', sym: 'Drives straight into the front wall', ans: 'Echo wiring, threshold or timeout', opts: ['Echo wiring, threshold or timeout', 'Motor trim', 'Power dip', 'Turn time'], serial: 'frontCm=999', fix: 'The echo wire was on the wrong pin: move it to D10, check frontCm reads 20 at 20 cm, then retest.' },
+  { id: 'rev', sym: 'Turns in a wide arc instead of on the spot', ans: 'The right wheel never reverses: bit 6 never set in dirBits', opts: ['The right wheel never reverses: bit 6 never set in dirBits', 'Turn time', 'Low battery', 'Echo wiring'], serial: 'dirBits=0b00100000', fix: 'Fix motor(): speed < 0 must set bit b (bit 6 for the right wheel) before sendDir().' }
+];
+const S = { f: 0, fixed: false, picked: null, score: 0, tries: 0, t: 0, run: true, log: [], hb: 0 };
+let R;
+function startRun() {
+  R = { x: 15, y: 12, th: Math.PI / 2, st: 'DRIVE', t0: 0, dist: 0, vl: 0, vr: 0, boot: 0, done: '', lastPrint: -1 };
+  S.t = 0; S.log = [];
+}
+function frontCm() { // distance from the robot's front to the arena wall straight ahead
+  const fx = Math.cos(R.th), fy = Math.sin(R.th); let d = 999;
+  if (fy > 0.01) d = Math.min(d, (105 - R.y) / fy); if (fy < -0.01) d = Math.min(d, (0 - R.y) / fy);
+  if (fx > 0.01) d = Math.min(d, (120 - R.x) / fx); if (fx < -0.01) d = Math.min(d, (0 - R.x) / fx);
+  return Math.max(0, d - 8);
+}
+startRun();
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+const bFix = SC.button(ctl, '🔧 Apply the fix', () => { S.fixed = true; startRun(); });
+SC.button(ctl, '↻ Run again', () => startRun());
+SC.button(ctl, '⏭ Next fault', () => { S.f = (S.f + 1) % FAULTS.length; S.fixed = false; S.picked = null; startRun(); renderAnswers(); });
+function renderAnswers() {
+  const f = FAULTS[S.f], box = $('answers'); box.innerHTML = '';
+  [...f.opts].sort((a, b) => (a.length * 7 + S.f) % 5 - (b.length * 7 + S.f) % 5).forEach(o => {
+    const b = SC.button(box, o, () => { if (S.picked) return; S.picked = o; S.tries++; if (o === f.ans) S.score++; renderAnswers(); });
+    b.style.textAlign = 'left';
+    if (S.picked) { b.disabled = true; if (o === f.ans) b.classList.add('on'); if (o === S.picked && o !== f.ans) b.style.borderColor = 'var(--bad)'; }
+  });
+  $('score').textContent = S.tries ? `Score: ${S.score} of ${S.tries}` : 'Watch the run and the Serial Monitor first.';
+}
+renderAnswers();
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.8 : 1.9, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, arena: tall ? [10, 10, w * 0.62, h * 0.6] : [16, 16, w * 0.5, h - 32], mon: tall ? [10, h * 0.66, w - 20, h * 0.32] : [w * 0.55, h * 0.3, w * 0.43, h * 0.62], stat: tall ? [w * 0.66, 10, w * 0.32, h * 0.6] : [w * 0.55, 16, w * 0.43, h * 0.24] };
+});
+
+/* ---------- 4. step: the robot's sketch, with the current fault ---------- */
+function print(s) { S.log.push(s); if (S.log.length > 9) S.log.shift(); }
+SC.loop(dt => {
+  const f = FAULTS[S.f].id, bad = !S.fixed;
+  if (S.run && !R.done) for (let i = 0; i < 10; i++) { const d = dt / 10; S.t += d;
+    if (R.boot > 0) { R.boot -= d; R.vl = R.vr = 0; continue; }
+    if (bad && f === 'freeze' && S.t > 2.2) { R.st = 'FROZEN'; R.vl = R.vr = 0; continue; } // stuck in a while loop with no timeout
+    let L0 = 0, R0 = 0; const base = 25;
+    const fc = bad && f === 'crash' ? 999 : frontCm();
+    if (R.st === 'DRIVE') { L0 = base; R0 = base; if (fc < 15) { R.st = 'TURN'; R.t0 = S.t; } }
+    else if (R.st === 'TURN') { L0 = 20; R0 = bad && f === 'rev' ? 0 : -20; const tm = bad && f === 'turn' ? 0.64 : 0.471 * (bad && f === 'rev' ? 2 : 1);
+      if (S.t - R.t0 >= tm) { R.st = 'DRIVE2'; R.dist = 0; } }
+    else if (R.st === 'DRIVE2') { L0 = base; R0 = base; if (R.dist >= 60) { R.st = 'STOP'; R.done = 'finished'; } }
+    if (bad && f === 'veer' && R0 > 0) R0 *= 1.09;
+    if (bad && f === 'reset' && Math.abs(R.vl) + Math.abs(R.vr) > 14) { // the motor start-up current pulls the supply down: brown-out reset
+      R.boot = 0.7; print('boot'); R.st = 'DRIVE'; R.vl = R.vr = 0; continue; }
+    R.vl += (L0 - R.vl) * Math.min(1, d / 0.08); R.vr += (R0 - R.vr) * Math.min(1, d / 0.08);
+    const v = (R.vl + R.vr) / 2, om = (R.vr - R.vl) / 12; R.th += om * d; R.x += v * Math.cos(R.th) * d; R.y += v * Math.sin(R.th) * d; R.dist += Math.abs(v) * d;
+    if (R.x < 7 || R.x > 113 || R.y < 7 || R.y > 98) { R.x = Math.max(7, Math.min(113, R.x)); R.y = Math.max(7, Math.min(98, R.y)); R.done = 'hit a wall'; R.st = 'BUMP'; }
+    if (S.t - R.lastPrint >= 0.25) { R.lastPrint = S.t; // print every 250 ms
+      if (f === 'veer') print(`L=150 R=${bad ? 150 : 138} frontCm=${Math.round(fc)}`);
+      else if (f === 'turn') print(`state=${R.st} TURN_MS=${bad ? 640 : 471}`);
+      else if (f === 'reset') print(`state=${R.st} t=${S.t.toFixed(1)}`);
+      else if (f === 'freeze') print(`state=${R.st} frontCm=${Math.round(fc)}`);
+      else if (f === 'crash') print(`frontCm=${Math.round(fc)}`);
+      else print(`state=${R.st} dirBits=${R.st === 'TURN' ? (bad ? '0b00100000' : '0b01100000') : '0b00100001'}`); }
+  }
+  if (R.st !== 'FROZEN' && !(R.boot > 0)) S.hb += dt;
+  if (R.done && !R.doneT) R.doneT = S.t; if (!R.done) R.doneT = 0;
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [ax, ay, aw, ah] = L.arena, sc = Math.min(aw / 120, ah / 105), ox = ax + (aw - 120 * sc) / 2, oy = ay + (ah - 105 * sc) / 2 + 105 * sc;
+  const P = (x, y) => [ox + x * sc, oy - y * sc];
+  c.fillStyle = '#181f2e'; c.fillRect(ox, oy - 105 * sc, 120 * sc, 105 * sc);
+  c.strokeStyle = '#2a3348'; for (let x = 30; x < 120; x += 30) { c.beginPath(); c.moveTo(...P(x, 0)); c.lineTo(...P(x, 105)); c.stroke(); } for (let y = 30; y < 105; y += 30) { c.beginPath(); c.moveTo(...P(0, y)); c.lineTo(...P(120, y)); c.stroke(); }
+  c.strokeStyle = '#a9b3c9'; c.lineWidth = 4; c.strokeRect(ox, oy - 105 * sc, 120 * sc, 105 * sc);
+  // target: where a good run stops
+  const tg = P(75, 84); c.strokeStyle = T.good; c.setLineDash([4, 4]); c.lineWidth = 1.5; c.strokeRect(tg[0] - 12 * sc, tg[1] - 10 * sc, 24 * sc, 20 * sc); c.setLineDash([]);
+  SC.text(c, tg[0], tg[1] + 16 * sc, 'should stop here', { align: 'center', color: T.good, font: '10px system-ui' });
+  // robot
+  const [rx, ry] = P(R.x, R.y), s = sc;
+  c.save(); c.translate(rx, ry); c.rotate(-R.th + Math.PI / 2);
+  c.fillStyle = R.boot > 0 ? (Math.sin(S.t * 40) > 0 ? '#5a2030' : '#2b3243') : R.done === 'hit a wall' ? '#5a2030' : '#2b3243'; c.strokeStyle = T.ink; c.lineWidth = 1.5;
+  c.beginPath(); c.roundRect(-7 * s, -8 * s, 14 * s, 16 * s, 3); c.fill(); c.stroke();
+  c.fillStyle = T.warn; c.beginPath(); c.moveTo(0, -10 * s); c.lineTo(-3 * s, -6 * s); c.lineTo(3 * s, -6 * s); c.fill();
+  [[-8, R.vl], [8, R.vr]].forEach(([x, v]) => { c.fillStyle = Math.abs(v) > 1 ? (v > 0 ? T.good : T.bad) : '#555'; c.fillRect(x * s - 1.5 * s, -4 * s, 3 * s, 8 * s); });
+  c.restore();
+  // status panel: state, heartbeat, LCD
+  const [sx, sy, sw, sh] = L.stat, frozen = R.st === 'FROZEN' || R.boot > 0;
+  Kit.box(c, sx, sy, sw, sh, FAULTS[S.f].sym + (S.fixed ? ' (fixed)' : ''), { stroke: S.fixed ? T.good : T.warn, font: (tall ? 'bold 10px' : 'bold 12px') + ' system-ui' });
+  const hbOn = !frozen && Math.floor(S.hb * 2) % 2 === 0;
+  c.fillStyle = hbOn ? '#ff5d5d' : '#3a3f4d'; c.beginPath(); c.arc(sx + 16, sy + sh - 18, 7, 0, 7); c.fill();
+  SC.text(c, sx + 28, sy + sh - 18, tall ? 'heartbeat' : 'heartbeat LED (1 ms tick)', { color: T.dim, font: '10.5px system-ui' });
+  SC.text(c, sx + 10, sy + (tall ? 40 : 36), 'state: ' + (R.boot > 0 ? 'BOOTING' : R.st), { color: T.ink, font: 'bold ' + Kit.mono(tall ? 11 : 12) });
+  if (R.done) SC.text(c, sx + 10, sy + (tall ? 60 : 54), R.done === 'finished' ? (Math.hypot(R.x - 75, R.y - 84) < 6 ? '✓ finished in place' : '✗ finished, wrong place') : '✗ ' + R.done, { color: R.done === 'finished' && Math.hypot(R.x - 75, R.y - 84) < 6 ? T.good : T.bad, font: 'bold 11px system-ui' });
+  // serial monitor
+  const [mx, my, mw, mh] = L.mon;
+  Kit.box(c, mx, my, mw, mh, 'Serial Monitor (9600 baud)', { fill: '#0b0f18' });
+  S.log.forEach((l, i) => SC.text(c, mx + 10, my + 30 + i * ((mh - 36) / 9), l, { color: T.good, font: Kit.mono(tall ? 10 : 11.5) }));
+  if (R.st === 'FROZEN') SC.text(c, mx + mw - 10, my + mh - 12, 'no new lines…', { align: 'right', color: T.bad, font: 'bold 11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const f = FAULTS[S.f];
+  Kit.readouts([['Fault', `${S.f + 1} of ${FAULTS.length}`], ['State', R.boot > 0 ? 'BOOT' : R.st], ['frontCm', f.id === 'crash' && !S.fixed ? 999 : Math.round(frontCm())], ['Left wheel', Math.round(R.vl) + ' cm/s'], ['Right wheel', Math.round(R.vr) + ' cm/s'], ['Score', S.tries ? S.score + '/' + S.tries : '–']]);
+  let t;
+  if (S.fixed) t = `<b>Fix applied:</b> ${f.fix} Now <b>retest</b>: ${R.done === 'finished' ? 'the run finishes where it should. One change, then retest: that is the method.' : 'watch the run to check it really is fixed.'}`;
+  else if (!S.picked) t = `<b>Symptom: ${f.sym.toLowerCase()}.</b> First <b>reproduce</b> it (press Run again: does it happen every time?), then <b>measure</b>: read the Serial Monitor. Then pick the most likely cause on the right.`;
+  else if (S.picked === f.ans) t = `<b>Right: ${f.ans.toLowerCase()}.</b> ${hint(f.id)} Now press <b>Apply the fix</b> and retest.`;
+  else t = `<b>Not this time.</b> ${hint(f.id)} The most likely cause is: <b>${f.ans.toLowerCase()}</b>. Press <b>Apply the fix</b> and retest.`;
+  Kit.explain(t);
+  Kit.table($('tbl'), ['Step', 'What to do'], [['1 Reproduce', 'make it fail on demand'], ['2 Isolate', 'one driver, one sensor at a time'], ['3 Measure', 'print it (at most every 100 ms), scope it'], ['4 Change one thing', 'then retest']], S.fixed ? 3 : S.picked ? 2 : 0);
+}
+function hint(id) {
+  return { veer: 'Both wheels get 150, yet the path curves: the motors don\'t match, so trim the faster one (Lesson 18).', turn: 'The spin lasts 640 ms, longer than 90° needs at this speed and battery, so it over-turns.', reset: 'The Serial Monitor prints "boot" every time the motors start: the supply dips and the Uno resets.',
+    freeze: 'The heartbeat LED stops and the prints stop: loop() is stuck in something that never returns.', crash: 'frontCm reads 999 even with a wall right in front: the echo never arrives, so the sensor wiring (or the pin in the code) is wrong.', rev: 'dirBits never has bit 6 set during the turn, so the right wheel only stops instead of reversing.' }[id];
+}
+
+</script>
+</body>
+</html>

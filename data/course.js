@@ -56,9 +56,10 @@ window.COURSE = {
    "title": "From C code to pin: AVR GPIO registers",
    "href": "sims/avr-gpio-registers/",
    "lessons": [
-    "l23"
+    "l23",
+    "l24"
    ],
-   "hidden": true
+   "hidden": false
   },
   {
    "id": "led-resistor",
@@ -199,6 +200,61 @@ window.COURSE = {
    "href": "sims/maze-decisions/",
    "lessons": [
     "m4"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "bit-manipulation",
+   "title": "Bit manipulation: set, clear, toggle, test",
+   "href": "sims/bit-manipulation/",
+   "lessons": [
+    "l22"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "timer-counter",
+   "title": "Timers by register: normal mode and CTC",
+   "href": "sims/timer-counter/",
+   "lessons": [
+    "l25",
+    "l26"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "timer-interrupts",
+   "title": "Timer interrupts: jumping to the ISR",
+   "href": "sims/timer-interrupts/",
+   "lessons": [
+    "l27"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "fast-pwm-registers",
+   "title": "Motor PWM by registers: Timer 0 fast PWM",
+   "href": "sims/fast-pwm-registers/",
+   "lessons": [
+    "l28"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "timer1-echo",
+   "title": "Echo timing with Timer 1",
+   "href": "sims/timer1-echo/",
+   "lessons": [
+    "l29"
+   ],
+   "hidden": false
+  },
+  {
+   "id": "debug-robot",
+   "title": "Debug your robot",
+   "href": "sims/debug-robot/",
+   "lessons": [
+    "m5"
    ],
    "hidden": false
   }
@@ -794,7 +850,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "bit-manipulation"
+   ]
   },
   {
    "id": "l23",
@@ -914,7 +972,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "avr-gpio-registers"
+   ]
   },
   {
    "id": "l25",
@@ -973,7 +1033,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "timer-counter"
+   ]
   },
   {
    "id": "l26",
@@ -1032,7 +1094,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "timer-counter"
+   ]
   },
   {
    "id": "l27",
@@ -1091,7 +1155,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "timer-interrupts"
+   ]
   },
   {
    "id": "l28",
@@ -1150,7 +1216,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "fast-pwm-registers"
+   ]
   },
   {
    "id": "l29",
@@ -1209,7 +1277,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "timer1-echo"
+   ]
   },
   {
    "id": "l11",
@@ -2165,7 +2235,9 @@ window.COURSE = {
      "t": null
     }
    ],
-   "animations": []
+   "animations": [
+    "debug-robot"
+   ]
   },
   {
    "id": "m6",

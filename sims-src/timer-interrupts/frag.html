@@ -1,0 +1,130 @@
+<!--meta {"title":"Timer Interrupts: Jumping to the ISR","sub":"Step the CPU through loop() while Timer 0 counts. On a compare match the CPU saves its place on the stack, jumps through the vector table to ISR(TIMER0_COMPA_vect), runs it, and returns. Switch off OCIE0A, sei() or volatile to see what breaks.","lesson":"l27","aria":"Timer 0 counting towards OCR0A, the OCF0A flag, the OCIE0A enable and the global interrupt bit feeding an interrupt request, the vector table, the stack and two LEDs","legend":false}-->
+<!--below-->
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px">
+<pre class="code" id="main"></pre><pre class="code" id="isr"></pre></div>
+<!--objectives-->
+<li>Explain the three conditions for a timer interrupt: the flag (OCF0A), its enable bit (OCIE0A in TIMSK0) and global interrupts (sei()).</li>
+<li>Describe what the CPU does: finish the instruction, push the return address, jump to the vector, run the ISR, reti.</li>
+<li>Write ISR(TIMER0_COMPA_vect) and keep it short.</li>
+<li>Explain why a variable shared with an ISR must be volatile.</li>
+<!--notes-->
+<p>TIMER0_COMPA_vect is vector 15, at word address 0x001C in the ATmega328P's vector table.<br>
+The hardware clears OCF0A when the ISR starts, so the ISR doesn't have to.<br>
+Entering and leaving an ISR costs about 10 clock cycles plus the pushes and pops of any registers it uses.<br>
+On the robot Timer 0 also runs millis(), so the lessons use Timer 2 (TIMER2_COMPA_vect) for their own interrupts: the steps are the same.</p>
+<!--simple-->
+<p>Each step is one line of C, not one instruction, and the timer advances 3 counts per step so matches come often enough to watch. Real ISRs also push the registers they use.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const MAIN = ['<span class="kw">void</span> <span class="fn">loop</span>() {', '  <span class="fn">doWork</span>();                 <span class="cm">// the normal job</span>', '  <span class="kw">if</span> (ticks &gt;= <span class="num">4</span>) {', '    ticks = <span class="num">0</span>;', '    <span class="reg">PORTB</span> ^= (<span class="num">1</span> &lt;&lt; PB5);  <span class="cm">// LED 2: every 4 ticks</span>', '  }', '}'];
+const ISRC = ['<span class="cm">// vector 0x001C jumps here</span>', '<span class="fn">ISR</span>(TIMER0_COMPA_vect) {', '  ticks++;', '  <span class="reg">PORTB</span> ^= (<span class="num">1</span> &lt;&lt; PB4);  <span class="cm">// LED 1: every tick</span>', '}                           <span class="cm">// reti</span>'];
+const S = { ocie: true, sei: true, vol: true, tcnt: 0, ocr: 35, ocf: 0, I: 1, pc: 1, inIsr: false, isrPc: 1, stack: [], ticks: 0, cached: 0, led1: 0, led2: 0, running: false, speed: 0.55, wait: 0, last: 'start', isrCount: 0, req: false, pulse: 0 };
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.button(ctl, '⏭ Step', () => { S.running = false; bRun.textContent = '▶ Run'; step(); });
+const bRun = SC.button(ctl, '▶ Run', () => { S.running = !S.running; bRun.textContent = S.running ? '⏸ Pause' : '▶ Run'; });
+const bO = SC.button(ctl, 'OCIE0A = 1', () => { S.ocie = !S.ocie; bO.textContent = 'OCIE0A = ' + (S.ocie ? 1 : 0); S.last = 'ocie'; });
+const bS = SC.button(ctl, 'sei(): called', () => { S.sei = !S.sei; S.I = S.inIsr ? 0 : S.sei ? 1 : 0; bS.textContent = 'sei(): ' + (S.sei ? 'called' : 'missing'); S.last = 'sei'; });
+const bV = SC.button(ctl, 'ticks is volatile', () => { S.vol = !S.vol; bV.textContent = S.vol ? 'ticks is volatile' : 'ticks NOT volatile'; S.last = 'vol'; });
+SC.button(ctl, '⟲ Reset', () => { Object.assign(S, { tcnt: 0, ocf: 0, I: S.sei ? 1 : 0, pc: 1, inIsr: false, isrPc: 1, stack: [], ticks: 0, cached: 0, led1: 0, led2: 0, isrCount: 0, last: 'start' }); });
+
+/* ---------- 4. step: one line of C, the timer counts 3 per step ---------- */
+function step() {
+  // the timer runs by itself
+  for (let k = 0; k < 3; k++) { if (S.tcnt === S.ocr) { S.tcnt = 0; S.ocf = 1; } else S.tcnt++; }
+  S.req = S.ocf && S.ocie && S.I;
+  if (!S.inIsr && S.req) { // enter the interrupt: push the return address, clear I, jump via the vector
+    S.stack = [S.pc]; S.inIsr = true; S.isrPc = 0; S.I = 0; S.ocf = 0; S.last = 'enter'; S.pulse = 1; S.isrCount++; return;
+  }
+  if (S.inIsr) {
+    S.isrPc++;
+    if (S.isrPc === 2) S.ticks++;
+    if (S.isrPc === 3) S.led1 ^= 1;
+    if (S.isrPc === 4) { S.last = 'reti'; }
+    if (S.isrPc > 4) { S.inIsr = false; S.pc = S.stack.pop(); S.I = S.sei ? 1 : 0; S.last = 'back'; S.pulse = 1; }
+    else S.last = 'isr';
+    return;
+  }
+  // main loop
+  S.last = 'main';
+  const seen = S.vol ? S.ticks : S.cached; // without volatile the compiler keeps an old copy in a register
+  if (S.pc === 2) { S.pc = seen >= 4 ? 3 : 1; return; }
+  if (S.pc === 3) { S.ticks = 0; S.cached = 0; S.pc = 4; return; }
+  if (S.pc === 4) { S.led2 ^= 1; S.pc = 1; return; }
+  S.pc = 2;
+}
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.8 : 2.5, (w, h) => { L = { w, h, tall: w < 600 }; });
+
+SC.loop(dt => {
+  if (S.running) { S.wait -= dt; if (S.wait <= 0) { step(); S.wait = S.speed; } }
+  S.pulse = Math.max(0, S.pulse - dt * 1.5); draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function bitBox(c, x, y, w, label, on, sub) {
+  c.fillStyle = on ? 'hsl(355,70%,45%)' : '#0b0f18'; c.strokeStyle = on ? 'hsl(355,85%,60%)' : T.grid; c.lineWidth = 1.5;
+  c.beginPath(); c.roundRect(x, y, w, 28, 6); c.fill(); c.stroke();
+  SC.text(c, x + 7, y + 14, label + ' = ' + (on ? 1 : 0), { font: 'bold ' + Kit.mono(11.5), color: on ? '#fff' : T.dim });
+  if (sub) SC.text(c, x, y + 40, sub, { color: T.dim, font: '10px system-ui' });
+}
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const col1 = tall ? 12 : 16, cw = tall ? (w - 36) / 2 : w * 0.3;
+  // Timer 0 count
+  Kit.box(c, col1, 10, cw, tall ? 70 : 96, 'Timer 0 (CTC)');
+  const bx = col1 + 10, by = tall ? 38 : 44, bw = cw - 20;
+  c.fillStyle = T.bg; c.fillRect(bx, by, bw, 14); c.fillStyle = T.accent; c.fillRect(bx, by, bw * S.tcnt / S.ocr, 14);
+  SC.text(c, bx, by + 26, `TCNT0 = ${S.tcnt}   OCR0A = ${S.ocr}`, { font: Kit.mono(tall ? 10 : 11.5), color: T.ink });
+  // the three conditions → AND → request
+  const x2 = tall ? col1 + cw + 12 : col1 + cw + 30, yb = tall ? 14 : 18, bwid = tall ? (w - x2 - 12) : w * 0.2;
+  bitBox(c, x2, yb, bwid, 'OCF0A', S.ocf, tall ? '' : 'flag: a match happened');
+  bitBox(c, x2, yb + (tall ? 34 : 50), bwid, 'OCIE0A', S.ocie, tall ? '' : 'TIMSK0: enable this one');
+  bitBox(c, x2, yb + (tall ? 68 : 100), bwid, 'SREG I', S.I, tall ? '' : 'global: sei()');
+  const gx = x2 + bwid + (tall ? 0 : 20), gy = yb + (tall ? 50 : 64);
+  if (!tall) { c.strokeStyle = T.dim; c.lineWidth = 2; [0, 50, 100].forEach(d => { c.beginPath(); c.moveTo(x2 + bwid, yb + 14 + d); c.lineTo(gx + 10, gy + 14); c.stroke(); });
+    c.fillStyle = S.req || S.inIsr ? T.warn : T.panel; c.strokeStyle = T.ink; c.beginPath(); c.arc(gx + 26, gy + 14, 16, 0, 7); c.fill(); c.stroke();
+    SC.text(c, gx + 26, gy + 14, 'AND', { align: 'center', font: 'bold 10px system-ui', color: S.req || S.inIsr ? '#000' : T.ink });
+    SC.text(c, gx + 26, gy + 42, S.inIsr ? 'in the ISR' : 'interrupt?', { align: 'center', color: S.inIsr ? T.warn : T.dim, font: '11px system-ui' }); }
+  // vector table and stack
+  const vx = tall ? col1 : w * 0.74, vy = tall ? 120 : 14, vw = tall ? cw : w * 0.24;
+  Kit.box(c, vx, vy, vw, tall ? 96 : 112, tall ? 'Vectors' : 'Vector table (flash)');
+  [['0x001A', 'TIMER1_OVF'], ['0x001C', 'TIMER0_COMPA'], ['0x001E', 'TIMER0_COMPB']].forEach(([a, n], i) => { const yy = vy + 34 + i * (tall ? 20 : 24), hot = i === 1 && (S.inIsr && S.isrPc <= 1);
+    if (hot) { c.fillStyle = 'rgba(255,183,3,.25)'; c.fillRect(vx + 4, yy - 9, vw - 8, 18); }
+    SC.text(c, vx + 8, yy, a, { color: T.dim, font: Kit.mono(tall ? 9.5 : 11) }); SC.text(c, vx + (tall ? 50 : 62), yy, n, { color: i === 1 ? T.warn : T.dim, font: Kit.mono(tall ? 9.5 : 11) }); });
+  const sx = tall ? col1 + cw + 12 : w * 0.74, sy = tall ? 120 : 140, sw = tall ? w - sx - 12 : w * 0.24;
+  Kit.box(c, sx, sy, sw, tall ? 96 : 76, tall ? 'Stack' : 'Stack (SRAM)');
+  SC.text(c, sx + 8, sy + 36, S.stack.length ? `return to loop() line ${S.stack[0] + 1}` : 'empty', { color: S.stack.length ? T.warn : T.dim, font: (tall ? '10px' : '11.5px') + ' system-ui' });
+  SC.text(c, sx + 8, sy + 56, `PC in ${S.inIsr ? 'ISR' : 'loop()'}`, { color: T.accent, font: (tall ? '10px' : '11.5px') + ' system-ui' });
+  // LEDs and counters
+  const ly = tall ? h - 60 : h - 64;
+  [['LED 1 (ISR)', S.led1, 0.25], ['LED 2 (loop)', S.led2, 0.6]].forEach(([n, on, fx]) => { const x = w * fx * (tall ? 1 : 0.6) + (tall ? 0 : 20);
+    c.save(); if (on) { const g = c.createRadialGradient(x, ly, 2, x, ly, 26); g.addColorStop(0, 'rgba(255,80,80,.8)'); g.addColorStop(1, 'rgba(255,80,80,0)'); c.fillStyle = g; c.fillRect(x - 26, ly - 26, 52, 52); }
+    c.fillStyle = on ? '#ff5d5d' : '#3a3f4d'; c.beginPath(); c.arc(x, ly, 11, 0, 7); c.fill(); c.restore();
+    SC.text(c, x, ly + 26, n, { align: 'center', font: '11px system-ui' }); });
+  SC.text(c, tall ? w - 12 : w * 0.74, ly - 8, `ticks = ${S.ticks}`, { align: tall ? 'right' : 'left', color: T.warn, font: 'bold ' + Kit.mono(13) });
+  if (!S.vol) SC.text(c, tall ? w - 12 : w * 0.74, ly + 14, `loop() sees ${S.cached}`, { align: tall ? 'right' : 'left', color: T.bad, font: 'bold ' + Kit.mono(12) });
+  if (S.pulse > 0) { c.fillStyle = `rgba(255,183,3,${0.15 * S.pulse})`; c.fillRect(0, 0, w, h); }
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  Kit.readouts([['TCNT0', S.tcnt], ['OCF0A', S.ocf], ['Running', S.inIsr ? 'ISR' : 'loop()'], ['ticks', S.ticks], ['ISRs run', S.isrCount], ['I bit', S.I]]);
+  const m = MAIN.map((l, i) => `<span class="ln${!S.inIsr && i === S.pc ? ' cur' : ''}">${l}</span>`).join(''), is = ISRC.map((l, i) => `<span class="ln${S.inIsr && i === Math.min(4, S.isrPc) ? ' cur' : ''}">${l}</span>`).join('');
+  if ($('main')._h !== m) { $('main').innerHTML = m; $('main')._h = m; } if ($('isr')._h !== is) { $('isr').innerHTML = is; $('isr')._h = is; }
+  let t;
+  if (S.last === 'start') t = 'Press <b>Step</b> or <b>Run</b>. loop() keeps doing its normal job while Timer 0 counts by itself. When TCNT0 reaches OCR0A, the hardware sets <b>OCF0A</b>.';
+  else if (S.last === 'enter') t = '<b>Interrupt!</b> OCF0A = 1, OCIE0A = 1 and the I bit = 1, so the CPU finishes its current line, <b>pushes the return address</b> onto the stack, clears the I bit (so the ISR isn\'t interrupted), clears OCF0A, and jumps to vector <b>0x001C</b>, which leads to ISR(TIMER0_COMPA_vect).';
+  else if (S.last === 'isr') t = '<b>Inside the ISR.</b> It does a tiny job: count one tick and toggle LED 1. Keep ISRs this short: while it runs, loop() is frozen.';
+  else if (S.last === 'reti') t = '<b>The closing brace compiles to reti</b> (return from interrupt). It pops the return address off the stack and sets the I bit again.';
+  else if (S.last === 'back') t = `<b>Back in loop()</b>, exactly where it was. loop() never "called" the ISR: from its point of view, ticks just changed by itself.`;
+  else if (!S.ocie && S.ocf) t = '<b>OCF0A is set, but nothing happens.</b> OCIE0A in TIMSK0 is 0, so this interrupt isn\'t enabled. The flag just sits there. Add <code>TIMSK0 |= (1 &lt;&lt; OCIE0A);</code>.';
+  else if (!S.sei && S.ocf) t = '<b>"ISR written, but nothing happens."</b> OCIE0A is on, but global interrupts are off because sei() was never called. Every interrupt needs both.';
+  else if (!S.vol && S.ticks >= 4) t = `<b>ticks isn't volatile.</b> The ISR has counted to ${S.ticks}, but the compiler doesn't know an ISR can change it, so loop() keeps using the old copy (${S.cached}) it loaded into a register. LED 2 never toggles. Declare <code>volatile uint8_t ticks;</code>.`;
+  else t = `loop() is running its normal job. TCNT0 = ${S.tcnt} of ${S.ocr}. ${S.ocf ? 'OCF0A is set: an interrupt is coming.' : 'No match yet.'}`;
+  Kit.explain(t);
+}

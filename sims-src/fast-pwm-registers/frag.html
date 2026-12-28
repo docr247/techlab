@@ -1,0 +1,94 @@
+<!--meta {"title":"Motor PWM by Registers: Timer 0 Fast PWM","sub":"TCNT0 counts 0 to 255 over and over. In fast PWM mode, D6 (OC0A, left motor M3) and D5 (OC0B, right motor M4) go HIGH at 0 and LOW when the count passes OCR0A and OCR0B. Set the registers and watch both outputs.","lesson":"l28","aria":"Timer 0 count as a sawtooth with two compare lines, OCR0A and OCR0B, and the two PWM outputs on D6 and D5 underneath, driving two wheels","legend":false}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Set Timer 0 to fast PWM with TCCR0A (WGM01, WGM00) and TCCR0B (prescaler).</li>
+<li>Connect the outputs with COM0A1 and COM0B1: non-inverting, HIGH from 0 until the compare match.</li>
+<li>Calculate the duty cycle, (OCR0x + 1) ÷ 256, and the frequency, 16 MHz ÷ (N × 256).</li>
+<li>Explain the edge cases: OCR0x = 0 still leaves a 1-count spike, and OCR0x = 255 is always HIGH.</li>
+<!--notes-->
+<p>f = 16 MHz ÷ (N × 256). ÷64 → 976.6 Hz (the same as analogWrite() on pins 5 and 6).<br>
+Duty (non-inverting) = (OCR0x + 1) ÷ 256. OCR0A = 150 → 151 ÷ 256 = 59%.<br>
+D6 = OC0A = left wheel (M3); D5 = OC0B = right wheel (M4).<br>
+Timer 0 also drives millis(): change its prescaler and millis() and delay() run at the wrong speed.</p>
+<!--simple-->
+<p>The wave is slowed right down; the frequency shown is the real one. The wheel speeds are a simple duty-cycle model.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { a: 150, b: 150, pre: 64, inv: false, ph: 0, cnt: 0, frac: 0, angA: 0, angB: 0 };
+const CSB = { 1: '(1 &lt;&lt; CS00)', 8: '(1 &lt;&lt; CS01)', 64: '(1 &lt;&lt; CS01) | (1 &lt;&lt; CS00)', 256: '(1 &lt;&lt; CS02)', 1024: '(1 &lt;&lt; CS02) | (1 &lt;&lt; CS00)' };
+const out = (cnt, ocr) => { const hi = cnt <= ocr; return S.inv ? !hi : hi; }; // non-inverting: set at BOTTOM, clear at compare match
+const duty = ocr => S.inv ? (255 - ocr) / 256 : (ocr + 1) / 256;
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.slider(ctl, { label: 'OCR0A (D6, left)', min: 0, max: 255, step: 1, value: S.a, format: v => String(v), onInput: v => S.a = v });
+SC.slider(ctl, { label: 'OCR0B (D5, right)', min: 0, max: 255, step: 1, value: S.b, format: v => String(v), onInput: v => S.b = v });
+Kit.choice(ctl, 'Prescaler ÷', [1, 8, 64, 256, 1024].map(p => [p, String(p)]), 64, v => S.pre = +v);
+Kit.choice(ctl, 'Output', [['ni', 'non-inverting'], ['inv', 'inverting']], 'ni', v => S.inv = v === 'inv');
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.8 : 2.2, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, plot: tall ? [40, 18, w - 104, h * 0.66] : [86, 18, w * 0.64, h - 44], wheels: tall ? [[w * 0.3, h * 0.87], [w * 0.7, h * 0.87]] : [[w * 0.86, h * 0.3], [w * 0.86, h * 0.72]] };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => {
+  S.frac += dt * 256 * 0.9; // about one period per 1.1 s on screen
+  while (S.frac >= 1) { S.frac -= 1; S.cnt = (S.cnt + 1) & 255; }
+  S.angA += duty(S.a) * dt * 9; S.angB += duty(S.b) * dt * 9;
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const [px, py, pw, ph] = L.plot, sawH = ph * 0.52, P = 2.5; // periods shown
+  const X = k => px + k / (256 * P) * pw, Ys = v => py + sawH - v / 255 * sawH;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, sawH);
+  // sawtooth with the count so far
+  const t = S.cnt + 256 * 1; // draw up to "now" in the 2nd period, then a ghost of the rest
+  c.strokeStyle = T.accent; c.lineWidth = 2; c.beginPath();
+  for (let k = 0; k <= 256 * P; k++) { const v = k % 256; if (v === 0 && k) { c.lineTo(X(k), Ys(255)); c.moveTo(X(k), Ys(0)); } else (k ? c.lineTo(X(k), Ys(v)) : c.moveTo(X(k), Ys(v))); }
+  c.stroke();
+  c.fillStyle = T.warn; c.beginPath(); c.arc(X(t), Ys(S.cnt), 5, 0, 7); c.fill();
+  [[S.a, 'OCR0A', '#ff8fa3'], [S.b, 'OCR0B', '#80ed99']].forEach(([v, n, cc]) => { c.save(); c.setLineDash([5, 4]); c.strokeStyle = cc; c.beginPath(); c.moveTo(px, Ys(v)); c.lineTo(px + pw, Ys(v)); c.stroke(); c.restore();
+    SC.text(c, px + pw + 4, Ys(v), `${n}=${v}`, { color: cc, font: '10px system-ui' }); });
+  [0, 128, 255].forEach(v => SC.text(c, px - 6, Ys(v), String(v), { align: 'right', color: T.dim, font: '10px system-ui' }));
+  SC.text(c, px, py - 6, 'TCNT0', { color: T.dim, font: '10px system-ui', base: 'bottom' });
+  // the two outputs
+  [[S.a, tall ? 'D6' : 'D6 (OC0A)', '#ff8fa3'], [S.b, tall ? 'D5' : 'D5 (OC0B)', '#80ed99']].forEach(([ocr, n, cc], i) => {
+    const y0 = py + sawH + 20 + i * (ph - sawH - 20) / 2, yH = y0 + 6, yL = y0 + (ph - sawH - 20) / 2 - 10;
+    SC.text(c, px - 6, (yH + yL) / 2, n, { align: 'right', color: cc, font: (tall ? '9px' : '10.5px') + ' system-ui' });
+    c.strokeStyle = cc; c.lineWidth = 2; c.beginPath(); let prev = out(0, ocr); c.moveTo(X(0), prev ? yH : yL);
+    for (let k = 1; k <= 256 * P; k++) { const o = out(k % 256, ocr); if (o !== prev) { c.lineTo(X(k), prev ? yH : yL); c.lineTo(X(k), o ? yH : yL); prev = o; } }
+    c.lineTo(X(256 * P), prev ? yH : yL); c.stroke(); });
+  c.strokeStyle = T.warn; c.lineWidth = 1; c.beginPath(); c.moveTo(X(t), py); c.lineTo(X(t), py + ph); c.stroke();
+  // wheels
+  [[S.angA, 'left M3', duty(S.a)], [S.angB, 'right M4', duty(S.b)]].forEach(([a, n, d], i) => { const [wx, wy] = L.wheels[i], r = tall ? 22 : 30;
+    c.save(); c.translate(wx, wy); c.rotate(a); c.strokeStyle = '#3b3f4a'; c.lineWidth = 8; c.beginPath(); c.arc(0, 0, r, 0, 7); c.stroke();
+    c.strokeStyle = T.ink; c.lineWidth = 2; for (let k = 0; k < 5; k++) { c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(k * 1.2566) * r * 0.8, Math.sin(k * 1.2566) * r * 0.8); c.stroke(); } c.restore();
+    SC.text(c, wx, wy + r + 14, `${n}: ${Math.round(d * 100)}%`, { align: 'center', font: '11px system-ui' }); });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const f = 16e6 / (S.pre * 256), da = duty(S.a), db = duty(S.b);
+  Kit.readouts([['Frequency', SC.fmt(f, 'Hz')], ['Period', SC.fmt(1 / f, 's')], ['TCNT0', S.cnt], ['D6 duty', (da * 100).toFixed(1) + '%'], ['D5 duty', (db * 100).toFixed(1) + '%'], ['D6 average', (5 * da).toFixed(2) + ' V']]);
+  const com = S.inv ? '(1 &lt;&lt; COM0A1) | (1 &lt;&lt; COM0A0) | (1 &lt;&lt; COM0B1) | (1 &lt;&lt; COM0B0)' : '(1 &lt;&lt; COM0A1) | (1 &lt;&lt; COM0B1)';
+  const code = [`<span class="reg">TCCR0A</span> = ${com}`, `       | (<span class="num">1</span> &lt;&lt; WGM01) | (<span class="num">1</span> &lt;&lt; WGM00);    <span class="cm">// fast PWM</span>`,
+    `<span class="reg">TCCR0B</span> = ${CSB[S.pre]};   <span class="cm">// ÷${S.pre}: ${SC.fmt(f, 'Hz')}</span>`, `<span class="reg">OCR0A</span>  = <span class="num">${S.a}</span>;   <span class="cm">// D6: M3, left</span>`, `<span class="reg">OCR0B</span>  = <span class="num">${S.b}</span>;   <span class="cm">// D5: M4, right</span>`];
+  const ch = code.join(''); if ($('code')._h !== ch) { $('code').innerHTML = code.map(l => `<span class="ln">${l}</span>`).join(''); $('code')._h = ch; }
+  let t;
+  if (!S.inv && (S.a === 0 || S.b === 0)) t = `<b>OCR0x = 0 is not quite off.</b> The output still goes HIGH at the start of each period and is cleared when TCNT0 passes 0, so a 1-count spike remains (1 ÷ 256 = 0.4%). To stop a motor completely, disconnect the output (clear COM0x1) or use the coast/brake bits.`;
+  else if (!S.inv && (S.a === 255 || S.b === 255)) t = '<b>OCR0x = 255</b>: the count never gets past it, so the output never clears: 100% duty, full speed.';
+  else if (S.pre !== 64) t = `<b>Prescaler ÷${S.pre} → ${SC.fmt(f, 'Hz')}.</b> ${S.pre < 64 ? 'Higher frequencies are quieter but the L293D switches less cleanly.' : 'Low PWM frequencies make the motors whine and jerk.'} And because Timer 0 also runs millis(), changing its prescaler makes millis() and delay() run ${S.pre < 64 ? 'too fast' : 'too slow'}: the class code keeps ÷64.`;
+  else if (S.inv) t = '<b>Inverting mode</b> (COM0x1 and COM0x0 both set): the output is LOW from 0 until the match, then HIGH. A bigger OCR value now means a <i>lower</i> duty cycle.';
+  else t = `<b>Fast PWM, non-inverting.</b> Each period TCNT0 counts 0 → 255. Both outputs go HIGH at 0. D6 goes LOW when TCNT0 passes OCR0A = ${S.a}, and D5 when it passes OCR0B = ${S.b}. One timer, two independent duty cycles: (${S.a} + 1) ÷ 256 = ${(da * 100).toFixed(0)}% on the left and ${(db * 100).toFixed(0)}% on the right.${S.a !== S.b ? ' Different values steer the robot, just like the trim in Lesson 18.' : ''}`;
+  Kit.explain(t);
+  Kit.table($('tbl'), ['Prescaler', 'Frequency', 'Period'], [1, 8, 64, 256, 1024].map(p => ['÷' + p, SC.fmt(16e6 / (p * 256), 'Hz'), SC.fmt(p * 256 / 16e6, 's')]), [1, 8, 64, 256, 1024].indexOf(S.pre));
+}

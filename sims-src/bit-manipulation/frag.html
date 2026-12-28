@@ -1,0 +1,91 @@
+<!--meta {"title":"Bit Manipulation: Set, Clear, Toggle, Test","sub":"Build a mask with 1 << n, pick an operation, and watch exactly which bits of PORTB change, and which LEDs on pins D8–D13 go on or off.","lesson":"l22","aria":"An 8-bit PORTB register with a mask row and a result row, the binary working of the operation, and LEDs on pins D8 to D13","legend":false}-->
+<!--below-->
+<pre class="code" id="code" style="margin-top:10px"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Build a mask with the shift operator: (1 &lt;&lt; n), and combine masks with |.</li>
+<li>Set bits with |= mask, clear bits with &amp;= ~mask, and toggle bits with ^= mask.</li>
+<li>Test a bit with (REG &amp; mask), without changing anything.</li>
+<li>Explain why read-modify-write leaves the other bits untouched.</li>
+<!--notes-->
+<p>OR with 1 sets a bit; OR with 0 leaves it.<br>
+AND with 0 clears a bit; AND with 1 leaves it. ~ flips every bit of the mask.<br>
+XOR with 1 flips a bit; XOR with 0 leaves it.<br>
+PORTB bits 0–5 are pins D8–D13 (bits 6 and 7 are the crystal pins).</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { reg: 0b00100101, mask: 0b00000010, op: 'set', last: null, flash: 0, before: 0b00100101 };
+const OPS = { set: ['|=', 'set'], clear: ['&= ~', 'clear'], toggle: ['^=', 'toggle'], test: ['&', 'test'] };
+const b8 = v => (v & 255).toString(2).padStart(8, '0');
+function apply(v, m, op) { return op === 'set' ? v | m : op === 'clear' ? v & ~m & 255 : op === 'toggle' ? v ^ m : v; }
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+Kit.choice(ctl, 'Operation', [['set', 'set |='], ['clear', 'clear &= ~'], ['toggle', 'toggle ^='], ['test', 'test &']], 'set', v => { S.op = v; S.last = null; });
+SC.button(ctl, '▶ Run the line', () => { S.before = S.reg; S.reg = apply(S.reg, S.mask, S.op); S.last = S.op; S.flash = 1; });
+SC.button(ctl, 'Mask = 0', () => { S.mask = 0; S.last = null; });
+SC.button(ctl, 'PORTB = 0', () => { S.reg = 0; S.before = 0; S.last = null; });
+$('cv').addEventListener('click', e => { const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, G = L.grid; if (!G) return;
+  const b = 7 - Math.floor((x - G.x0) / G.cell), row = [0, 1].find(k => y >= G.y0 + k * (G.cell + 10) && y <= G.y0 + k * (G.cell + 10) + G.cell);
+  if (b < 0 || b > 7 || row === undefined) return;
+  if (row === 1) { S.mask ^= 1 << b; S.last = null; } else { S.reg ^= 1 << b; S.before = S.reg; S.last = null; } });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 1.0 : 2.6, (w, h) => { L = { w, h, tall: w < 600 }; });
+
+/* ---------- 4. step ---------- */
+let ph = 0;
+SC.loop(dt => { ph += dt; S.flash = Math.max(0, S.flash - dt * 0.8); draw(); explain(); });
+
+/* ---------- 5. draw: the working, then the LEDs ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const op = S.last || S.op, before = S.last ? S.before : S.reg, m = S.mask, mm = op === 'clear' ? ~m & 255 : m, res = op === 'test' ? before & m : apply(before, m, op);
+  const cell = tall ? Math.min(30, (w - 130) / 8) : Math.min(34, w * 0.5 / 9), x0 = tall ? 84 : 40 + cell * 2.6, y0 = 30;
+  L.grid = { x0, y0, cell };
+  const rows = [['PORTB', before], [op === 'clear' ? '~mask' : 'mask', mm], [op === 'test' ? 'result' : 'new PORTB', res]];
+  const sym = { set: 'OR', clear: 'AND', toggle: 'XOR', test: 'AND' }[op];
+  for (let b = 7; b >= 0; b--) SC.text(c, x0 + (7 - b) * cell + cell / 2, y0 - 12, String(b), { align: 'center', color: T.dim, font: '10px system-ui' });
+  rows.forEach(([name, v], r) => {
+    const y = y0 + r * (cell + 10) + (r === 2 ? 8 : 0);
+    SC.text(c, x0 - 10, y + cell / 2, name, { align: 'right', color: r === 1 ? T.warn : T.ink, font: 'bold 12px ui-monospace, monospace' });
+    for (let b = 7; b >= 0; b--) { const x = x0 + (7 - b) * cell, on = v >> b & 1, changed = r === 2 && op !== 'test' && ((before ^ res) >> b & 1);
+      c.fillStyle = on ? 'hsl(355,70%,45%)' : '#0b0f18'; c.strokeStyle = changed ? T.warn : r === 1 && (m >> b & 1) ? T.warn : T.grid; c.lineWidth = changed ? 3 : 1.5;
+      c.beginPath(); c.roundRect(x + 2, y, cell - 4, cell, 5); c.fill(); c.stroke();
+      SC.text(c, x + cell / 2, y + cell / 2, String(on), { align: 'center', font: 'bold ' + Kit.mono(14), color: T.ink }); }
+    if (r === 1) SC.text(c, x0 - 10, y - 4, sym, { align: 'right', color: T.accent, font: 'bold 11px system-ui' });
+  });
+  const ly = y0 + 3 * (cell + 10) + 2; c.strokeStyle = T.dim; c.beginPath(); c.moveTo(x0, ly); c.lineTo(x0 + 8 * cell, ly); c.stroke();
+  SC.text(c, x0 + 8 * cell + 10, y0 + cell / 2, '0x' + before.toString(16).toUpperCase().padStart(2, '0'), { color: T.dim, font: Kit.mono(12) });
+  SC.text(c, x0 + 8 * cell + 10, y0 + 2 * (cell + 10) + 8 + cell / 2, op === 'test' ? (res ? '≠ 0 → true' : '= 0 → false') : '0x' + res.toString(16).toUpperCase().padStart(2, '0'), { color: op === 'test' ? (res ? T.good : T.bad) : T.warn, font: 'bold ' + Kit.mono(12) });
+  // LEDs on PB0..PB5 = D8..D13 (assuming DDRB has them as outputs)
+  const lx0 = tall ? 30 : w * 0.7, ly0 = tall ? h * 0.72 : 40, gap = tall ? (w - 60) / 5 : 0;
+  for (let b = 5; b >= 0; b--) {
+    const on = S.reg >> b & 1, x = tall ? lx0 + (5 - b) * gap : lx0 + ((5 - b) % 3) * (w * 0.09), y = tall ? ly0 : ly0 + Math.floor((5 - b) / 3) * (h * 0.32);
+    c.save(); if (on) { const g = c.createRadialGradient(x, y, 2, x, y, 26); g.addColorStop(0, `rgba(255,80,80,${0.8})`); g.addColorStop(1, 'rgba(255,80,80,0)'); c.fillStyle = g; c.fillRect(x - 26, y - 26, 52, 52); }
+    c.fillStyle = on ? '#ff5d5d' : '#3a3f4d'; c.beginPath(); c.arc(x, y, 10, 0, 7); c.fill(); c.restore();
+    SC.text(c, x, y + 22, `D${8 + b}`, { align: 'center', font: 'bold 11px system-ui' }); SC.text(c, x, y + 36, `PB${b}`, { align: 'center', color: T.dim, font: '10px system-ui' });
+  }
+  if (!tall) SC.text(c, w * 0.7 - 10, 14, 'LEDs on port B (DDRB = 0x3F)', { color: T.dim, font: '11px system-ui' });
+  SC.text(c, x0, y0 + 3 * (cell + 10) + 22, 'tap a PORTB or mask bit to flip it', { color: T.dim, font: '11px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function maskExpr(m) { const bits = []; for (let b = 7; b >= 0; b--) if (m >> b & 1) bits.push(`(<span class="num">1</span> &lt;&lt; PB${b})`); return bits.length ? bits.join(' | ') : '<span class="num">0</span>'; }
+function explain() {
+  const m = S.mask, op = S.op;
+  Kit.readouts([['PORTB', '0b' + b8(S.reg)], ['hex', '0x' + S.reg.toString(16).toUpperCase().padStart(2, '0')], ['mask', '0b' + b8(m)], ['~mask', '0b' + b8(~m)], ['Bits in mask', [0, 1, 2, 3, 4, 5, 6, 7].filter(b => m >> b & 1).join(', ') || 'none'], ['LEDs on', [0, 1, 2, 3, 4, 5].filter(b => S.reg >> b & 1).map(b => 'D' + (8 + b)).join(' ') || 'none']]);
+  const line = op === 'test' ? `<span class="kw">if</span> (<span class="reg">PORTB</span> &amp; ${maskExpr(m)}) { ... }` : `<span class="reg">PORTB</span> ${OPS[op][0].replace('&', '&amp;')}${op === 'clear' ? '(' + maskExpr(m) + ')' : ' ' + maskExpr(m)};`;
+  if ($('code')._h !== line) { $('code').innerHTML = `<span class="ln">${line}</span>`; $('code')._h = line; }
+  let t;
+  const n = [0, 1, 2, 3, 4, 5, 6, 7].filter(b => m >> b & 1);
+  if (!m) t = 'The mask is 0, so the operation changes nothing. Tap the bits in the yellow <b>mask</b> row to build one, for example bit 1 for (1 &lt;&lt; PB1).';
+  else if (op === 'set') t = `<b>Set:</b> PORTB |= mask. OR with 1 forces a bit to 1; OR with 0 leaves it alone. So bit${n.length > 1 ? 's' : ''} ${n.join(', ')} become 1 and every other pin keeps its value. That is why we never write <code>PORTB = mask</code>: it would also switch the other pins off.`;
+  else if (op === 'clear') t = `<b>Clear:</b> PORTB &amp;= ~mask. ~ flips the mask to 0b${b8(~m)}, then AND with 0 forces bit${n.length > 1 ? 's' : ''} ${n.join(', ')} to 0, and AND with 1 leaves the rest. Forgetting the ~ would clear every bit <i>except</i> these.`;
+  else if (op === 'toggle') t = `<b>Toggle:</b> PORTB ^= mask. XOR with 1 flips a bit, XOR with 0 leaves it. Press Run again and bit${n.length > 1 ? 's' : ''} ${n.join(', ')} flip back: a one-line blink.`;
+  else { const r = S.reg & m; t = `<b>Test:</b> (PORTB &amp; mask) keeps only the bit${n.length > 1 ? 's' : ''} you asked about. The result is ${r ? '<b>not zero, so true</b>' : '<b>zero, so false</b>'}. Nothing is written, so PORTB doesn't change.`; }
+  Kit.explain(t);
+  Kit.table($('tbl'), ['Goal', 'Code', 'Bit rule'], [['set', 'REG |= mask', 'x OR 1 = 1'], ['clear', 'REG &amp;= ~mask', 'x AND 0 = 0'], ['toggle', 'REG ^= mask', 'x XOR 1 = NOT x'], ['test', 'if (REG &amp; mask)', 'keeps only the masked bits']], ['set', 'clear', 'toggle', 'test'].indexOf(op));
+}

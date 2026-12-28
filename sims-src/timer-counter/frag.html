@@ -1,0 +1,111 @@
+<!--meta {"title":"Timers by Register: Normal Mode and CTC","sub":"Watch TCNT count clock ticks after the prescaler. In normal mode it rolls over at 255 and sets TOV; in CTC mode it clears at OCRnA and sets OCFnA. Poll the flag, clear it by writing a 1, and toggle an LED on every match.","lesson":"l25","aria":"An 8-bit timer count rising as a sawtooth against time, with the compare value line, the TOV and OCF flags, and an LED that toggles on each match","legend":false}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Explain how TCNTn counts the prescaled clock: one tick = prescaler ÷ 16 MHz.</li>
+<li>Set normal mode (overflow at 255, TOVn) and CTC mode (clear at OCRnA, OCFnA) with TCCRnA and TCCRnB.</li>
+<li>Calculate the time between matches: (OCRnA + 1) × prescaler ÷ 16 MHz.</li>
+<li>Poll a flag, and clear it by writing a 1 to it in TIFRn.</li>
+<!--notes-->
+<p>Tick = N ÷ 16 MHz. ÷64 → 4 µs per count.<br>
+CTC: t = (OCRnA + 1) × N ÷ 16 MHz. Timer 2, ÷64, OCR2A = 249 → 250 × 4 µs = 1 ms.<br>
+Normal mode: overflow every 256 counts.<br>
+Toggling a pin on every match gives a square wave of 1 ÷ (2t).<br>
+Timer 0 also runs millis() and the motor PWM, so the lessons' CTC examples use Timer 2.</p>
+<!--simple-->
+<p>Time is slowed right down so you can watch each count; the times shown are the real ones. In CTC mode the sim polls the flag in loop(), as Lesson 26 does before interrupts arrive in Lesson 27.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const PRE = { 0: [1, 8, 64, 256, 1024], 2: [1, 8, 32, 64, 128, 256, 1024] };
+const CS = { 0: { 1: '(1 &lt;&lt; CS00)', 8: '(1 &lt;&lt; CS01)', 64: '(1 &lt;&lt; CS01) | (1 &lt;&lt; CS00)', 256: '(1 &lt;&lt; CS02)', 1024: '(1 &lt;&lt; CS02) | (1 &lt;&lt; CS00)' },
+             2: { 1: '(1 &lt;&lt; CS20)', 8: '(1 &lt;&lt; CS21)', 32: '(1 &lt;&lt; CS21) | (1 &lt;&lt; CS20)', 64: '(1 &lt;&lt; CS22)', 128: '(1 &lt;&lt; CS22) | (1 &lt;&lt; CS20)', 256: '(1 &lt;&lt; CS22) | (1 &lt;&lt; CS21)', 1024: '(1 &lt;&lt; CS22) | (1 &lt;&lt; CS21) | (1 &lt;&lt; CS20)' } };
+const S = { tmr: 2, mode: 'ctc', pre: 64, ocr: 249, cnt: 0, frac: 0, rate: 60, tov: 0, ocf: 0, led: 0, poll: true, hist: [], ledHist: [], tSim: 0, matches: 0 };
+const tick = () => S.pre / 16e6;
+const topV = () => S.mode === 'ctc' ? S.ocr : 255;
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+Kit.choice(ctl, 'Timer', [[0, 'Timer 0'], [2, 'Timer 2']], 2, v => { S.tmr = +v; if (!PRE[S.tmr].includes(S.pre)) S.pre = 64; buildPre(); reset(); });
+Kit.choice(ctl, 'Mode', [['normal', 'normal'], ['ctc', 'CTC']], 'ctc', v => { S.mode = v; reset(); });
+const preBox = document.createElement('div'); ctl.appendChild(preBox);
+function buildPre() { preBox.innerHTML = ''; Kit.choice(preBox, 'Prescaler ÷', PRE[S.tmr].map(p => [p, String(p)]), S.pre, v => { S.pre = +v; reset(); }); }
+buildPre();
+SC.slider(ctl, { label: 'OCRnA', min: 0, max: 255, step: 1, value: S.ocr, format: v => String(v), onInput: v => { S.ocr = v; if (S.cnt > v && S.mode === 'ctc') S.cnt = 0; } });
+SC.slider(ctl, { label: 'Watch speed', min: 5, max: 400, step: 5, value: S.rate, format: v => v + ' counts/s', onInput: v => S.rate = v });
+const bPoll = SC.button(ctl, 'loop() polls the flag: on', () => { S.poll = !S.poll; bPoll.textContent = 'loop() polls the flag: ' + (S.poll ? 'on' : 'off'); });
+SC.button(ctl, 'Write 1 to the flag', () => { if (S.mode === 'ctc') S.ocf = 0; else S.tov = 0; });
+function reset() { Object.assign(S, { cnt: 0, frac: 0, tov: 0, ocf: 0, hist: [], ledHist: [], tSim: 0, matches: 0 }); }
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.85 : 2.1, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, plot: tall ? [36, h * 0.3, w - 50, h * 0.44] : [w * 0.3, h * 0.08, w * 0.66, h * 0.62], big: tall ? [10, 10, w - 20, h * 0.22] : [10, h * 0.08, w * 0.25, h * 0.62] };
+});
+
+/* ---------- 4. step: count the prescaled clock ---------- */
+SC.loop(dt => {
+  S.frac += dt * S.rate;
+  while (S.frac >= 1) { S.frac -= 1; S.tSim += tick();
+    if (S.cnt === topV()) { S.cnt = 0; if (S.mode === 'ctc') { S.ocf = 1; S.matches++; } else { S.tov = 1; S.matches++; } }
+    else S.cnt++;
+    if (S.mode === 'normal' && S.cnt === S.ocr) S.ocf = 1; // the compare flag still sets in normal mode
+    if (S.poll && (S.mode === 'ctc' ? S.ocf : S.tov)) { if (S.mode === 'ctc') S.ocf = 0; else S.tov = 0; S.led ^= 1; S.ledHist.push([S.tSim, S.led]); }
+    S.hist.push([S.tSim, S.cnt]); if (S.hist.length > 900) S.hist.shift();
+  }
+  while (S.ledHist.length > 60) S.ledHist.shift();
+  draw(); explain();
+});
+
+/* ---------- 5. draw ---------- */
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const n = S.tmr, [bx, by, bw, bh] = L.big;
+  // count and flags
+  Kit.box(c, bx, by, bw, bh, `TCNT${n}`);
+  SC.text(c, bx + (tall ? 70 : bw / 2), by + bh * (tall ? 0.55 : 0.32), String(S.cnt), { align: 'center', color: T.warn, font: 'bold ' + Kit.mono(tall ? 26 : 34) });
+  SC.text(c, bx + (tall ? 70 : bw / 2), by + bh * (tall ? 0.85 : 0.44), '0b' + S.cnt.toString(2).padStart(8, '0'), { align: 'center', color: T.accent, font: Kit.mono(11) });
+  const flags = [[`TOV${n}`, S.tov], [`OCF${n}A`, S.ocf]];
+  flags.forEach(([nm, on], i) => { const fx = tall ? bx + 140 + i * 78 : bx + 12, fy = tall ? by + bh * 0.45 : by + bh * 0.58 + i * 34;
+    c.fillStyle = on ? T.bad : '#0b0f18'; c.strokeStyle = on ? T.bad : T.grid; c.beginPath(); c.roundRect(fx, fy, tall ? 72 : bw - 24, 26, 6); c.fill(); c.stroke();
+    SC.text(c, fx + 6, fy + 13, nm + ' = ' + on, { font: 'bold ' + Kit.mono(tall ? 10.5 : 12), color: on ? '#fff' : T.dim }); });
+  // LED
+  const lx = tall ? w - 30 : bx + bw / 2, ly = tall ? by + bh * 0.5 : by + bh - 18;
+  c.save(); if (S.led) { const g = c.createRadialGradient(lx, ly, 2, lx, ly, 24); g.addColorStop(0, 'rgba(255,80,80,.8)'); g.addColorStop(1, 'rgba(255,80,80,0)'); c.fillStyle = g; c.fillRect(lx - 24, ly - 24, 48, 48); }
+  c.fillStyle = S.led ? '#ff5d5d' : '#3a3f4d'; c.beginPath(); c.arc(lx, ly, 9, 0, 7); c.fill(); c.restore();
+  if (!tall) SC.text(c, lx + 14, ly, 'LED (toggled)', { color: T.dim, font: '10px system-ui' });
+  // sawtooth plot of TCNT
+  const [px, py, pw, ph] = L.plot, win = 600, t1 = S.tSim, t0 = t1 - win * tick(), X = t => px + (t - t0) / (t1 - t0) * pw, Y = v => py + ph - v / 255 * ph;
+  c.fillStyle = T.panel; c.fillRect(px, py, pw, ph);
+  [0, 64, 128, 192, 255].forEach(v => SC.text(c, px - 6, Y(v), String(v), { align: 'right', color: T.dim, font: '10px system-ui' }));
+  c.save(); c.setLineDash([5, 4]); c.strokeStyle = T.warn; c.beginPath(); c.moveTo(px, Y(S.ocr)); c.lineTo(px + pw, Y(S.ocr)); c.stroke(); c.restore();
+  SC.text(c, px + pw - 4, Y(S.ocr) - 9, `OCR${n}A = ${S.ocr}`, { align: 'right', color: T.warn, font: '11px system-ui' });
+  c.save(); c.beginPath(); c.rect(px, py, pw, ph); c.clip(); c.strokeStyle = T.accent; c.lineWidth = 2; c.beginPath();
+  let started = false, pv = 0; S.hist.forEach(([t, v]) => { if (t < t0) return; if (!started) { c.moveTo(X(t), Y(v)); started = true; } else { if (v < pv) c.lineTo(X(t), Y(pv)); c.lineTo(X(t), Y(v)); } pv = v; }); c.stroke(); c.restore();
+  // LED waveform under the plot
+  const yl = py + ph + (tall ? 16 : 22), yh = yl - 10; c.strokeStyle = T.bad; c.beginPath(); let lev = S.ledHist.length ? 1 - S.ledHist[0][1] : S.led; c.moveTo(px, lev ? yh : yl);
+  S.ledHist.forEach(([t, v]) => { if (t < t0) { lev = v; return; } c.lineTo(X(t), lev ? yh : yl); c.lineTo(X(t), v ? yh : yl); lev = v; }); c.lineTo(px + pw, lev ? yh : yl); c.stroke();
+  SC.text(c, px, py - 10, `TCNT${n} over the last ${win} ticks = ${SC.fmt(win * tick(), 's')}`, { color: T.dim, font: '11px system-ui' });
+  SC.text(c, px - 6, yl - 5, 'LED', { align: 'right', color: T.bad, font: '10px system-ui' });
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const n = S.tmr, tk = tick(), per = (topV() + 1) * tk, f = 1 / (2 * per);
+  Kit.readouts([['Tick', SC.fmt(tk, 's')], [S.mode === 'ctc' ? 'Match every' : 'Overflow every', SC.fmt(per, 's')], ['LED wave', SC.fmt(f, 'Hz')], ['TCNT' + n, S.cnt], ['Matches', S.matches], ['Real time', SC.fmt(S.tSim, 's')]]);
+  const code = [S.mode === 'ctc' ? `<span class="reg">TCCR${n}A</span> = (<span class="num">1</span> &lt;&lt; WGM${n}1);   <span class="cm">// CTC mode</span>` : `<span class="reg">TCCR${n}A</span> = <span class="num">0</span>;              <span class="cm">// normal mode</span>`,
+    `<span class="reg">TCCR${n}B</span> = ${CS[n][S.pre]};   <span class="cm">// ÷${S.pre}</span>`, S.mode === 'ctc' ? `<span class="reg">OCR${n}A</span>  = <span class="num">${S.ocr}</span>;            <span class="cm">// ${S.ocr + 1} counts</span>` : `<span class="reg">TCNT${n}</span>  = <span class="num">0</span>;`,
+    `<span class="kw">while</span> (!(<span class="reg">TIFR${n}</span> &amp; (<span class="num">1</span> &lt;&lt; ${S.mode === 'ctc' ? 'OCF' + n + 'A' : 'TOV' + n}))) { }  <span class="cm">// wait for the flag</span>`,
+    `<span class="reg">TIFR${n}</span> = (<span class="num">1</span> &lt;&lt; ${S.mode === 'ctc' ? 'OCF' + n + 'A' : 'TOV' + n});   <span class="cm">// clear it: write a 1</span>`, `<span class="reg">PORTB</span> ^= (<span class="num">1</span> &lt;&lt; PB3);            <span class="cm">// toggle the LED</span>`];
+  const ch = code.join(''); if ($('code')._h !== ch) { $('code').innerHTML = code.map(l => `<span class="ln">${l}</span>`).join(''); $('code')._h = ch; }
+  let t;
+  if (S.mode === 'normal') t = `<b>Normal mode.</b> TCNT${n} counts 0, 1, 2 … 255, then rolls over to 0 and sets <b>TOV${n}</b>. Each count takes ${S.pre} ÷ 16 MHz = ${SC.fmt(tk, 's')}, so an overflow comes every 256 × ${SC.fmt(tk, 's')} = <b>${SC.fmt(per, 's')}</b>. The only way to change that time is the prescaler.`;
+  else t = `<b>CTC mode</b> (Clear Timer on Compare). TCNT${n} counts up to OCR${n}A = ${S.ocr}, then clears to 0 and sets <b>OCF${n}A</b>. That is ${S.ocr + 1} counts × ${SC.fmt(tk, 's')} = <b>${SC.fmt(per, 's')}</b> between matches. Change OCR${n}A to set any time you like.` +
+    (n === 2 && S.pre === 64 && S.ocr === 249 ? ' This is the Lesson 26 setting: exactly 1 ms.' : '');
+  if (!S.poll) t += ` <b>Nobody clears the flag</b>, so it just stays at 1: a flag only records that a match has happened. Press <b>Write 1 to the flag</b> to clear it (writing 1, not 0, clears a flag on AVR).`;
+  else t += ` loop() sees the flag, clears it by writing a 1, and toggles the LED, so the LED square wave is ${SC.fmt(f, 'Hz')}.`;
+  Kit.explain(t);
+  const pres = PRE[n]; Kit.table($('tbl'), ['Prescaler', 'Tick', S.mode === 'ctc' ? `Match (OCR = ${S.ocr})` : 'Overflow (256 counts)'], pres.map(p => ['÷' + p, SC.fmt(p / 16e6, 's'), SC.fmt((topV() + 1) * p / 16e6, 's')]), pres.indexOf(S.pre));
+}

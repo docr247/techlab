@@ -1,0 +1,106 @@
+<!--meta {"title":"Echo Timing with Timer 1","sub":"Replace pulseIn() with Timer 1. At ÷8 it counts 2 million times a second, so the echo time in µs is TCNT1 ÷ 2. Watch echoUs() reset the count on the rising edge, read it on the falling edge, and give up past 60,000 counts.","lesson":"l29","aria":"Timing diagram of the ultrasonic trigger on D9 and echo on D10 with Timer 1's count rising during the echo, and the echoUs code with the current line highlighted","legend":false}-->
+<!--below-->
+<pre class="code" id="code"></pre>
+<table class="tbl" id="tbl"></table>
+<!--objectives-->
+<li>Set Timer 1 to count freely: TCCR1A = 0 (normal mode), TCCR1B = (1 &lt;&lt; CS11) for ÷8.</li>
+<li>Explain why ÷8 gives 0.5 µs per count, so µs = TCNT1 ÷ 2.</li>
+<li>Time the echo by clearing TCNT1 on the rising edge and reading it on the falling edge.</li>
+<li>Use a timeout (TCNT1 &gt; 60000) so a missing echo can never freeze the robot.</li>
+<!--notes-->
+<p>÷8: 16 MHz ÷ 8 = 2 MHz → 0.5 µs per count. TCNT1 is 16-bit: 0 to 65535 → up to 32.8 ms.<br>
+TCNT1 = 2320 → 1160 µs → 1160 ÷ 58 = 20 cm.<br>
+60000 counts = 30 ms ≈ 5 m: far more than any maze square.<br>
+Timer 1 is free on the robot because D9 and D10 are used as plain GPIO (TCCR1A = 0).</p>
+<!--simple-->
+<p>The ping is slowed right down; the times shown are real. Reading TCNT1 in a polling loop adds a few counts of delay, ignored here.</p>
+<!--script-->
+/* ---------- 1. state ---------- */
+const S = { d: 20, pre: 8, t: 0, run: true, res: null, wall: true };
+const PREV = { 1: '(1 &lt;&lt; CS10)', 8: '(1 &lt;&lt; CS11)', 64: '(1 &lt;&lt; CS11) | (1 &lt;&lt; CS10)' };
+function ping() { // all times in µs
+  const tE = S.wall ? S.d * 58 : 0, start = 10 + 200, perCount = S.pre / 16, lim = 60000 * perCount;
+  const ok = S.wall && tE < lim && tE > 0;
+  const counts = ok ? Math.floor(tE / perCount) % 65536 : 0;
+  // the code always divides by 2, which is only right at ÷8
+  return { tE, start, perCount, lim, ok, counts, ret: ok ? Math.floor(counts / 2) : 0, cm: ok ? Math.floor(Math.floor(counts / 2) / 58) : 0, timeout: !ok, total: start + (ok ? tE : Math.min(lim, 32000)) + 300 };
+}
+
+/* ---------- 2. controls ---------- */
+const ctl = $('ctl');
+SC.slider(ctl, { label: 'Wall', min: 3, max: 600, step: 1, value: S.d, format: v => v + ' cm', onInput: v => S.d = v });
+Kit.choice(ctl, 'Prescaler ÷', [[1, '1'], [8, '8'], [64, '64']], 8, v => S.pre = +v);
+const bW = SC.button(ctl, 'Wall: present', () => { S.wall = !S.wall; bW.textContent = 'Wall: ' + (S.wall ? 'present' : 'removed'); });
+const bP = SC.button(ctl, '⏸ Pause', () => { S.run = !S.run; bP.textContent = S.run ? '⏸ Pause' : '▶ Play'; });
+
+/* ---------- 3. layout ---------- */
+let L = {};
+const view = SC.setupCanvas($('cv'), w => w < 600 ? 0.85 : 2.3, (w, h) => {
+  const tall = w < 600;
+  L = { w, h, tall, plot: tall ? [62, 16, w - 76, h * 0.62] : [84, 16, w * 0.68, h - 40], big: tall ? [12, h * 0.74, w - 24, h * 0.24] : [w * 0.8, 16, w * 0.18, h - 40] };
+});
+
+/* ---------- 4. step ---------- */
+SC.loop(dt => { if (S.run) { const p = ping(); S.t += dt / 2.8 * p.total; if (S.t > p.total + p.total * 0.25) { S.t = 0; } S.p = p; } draw(); explain(); });
+
+/* ---------- 5. draw ---------- */
+function stage(p, t) { // where echoUs() is, at time t (µs)
+  if (t < 10) return 'trig';
+  if (t < p.start) return 'waitHigh';
+  if (p.timeout) return (t - p.start) * 16 / S.pre > 60000 ? 'timeout' : 'waitLow';
+  if (t < p.start + p.tE) return 'count';
+  return 'done';
+}
+function cnt(p, t) { // TCNT1 at time t
+  if (t < 10) return 0;
+  const sinceRise = p.timeout ? t - p.start : t - p.start;
+  if (t < p.start) return Math.floor((t - 10) * 16 / S.pre) % 65536;
+  if (!p.timeout && t > p.start + p.tE) return p.counts;
+  return Math.floor(sinceRise * 16 / S.pre) % 65536;
+}
+function draw() {
+  const c = view.ctx, { w, h, tall } = L; if (!w) return;
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const p = S.p || ping(), [px, py, pw, ph] = L.plot, X = t => px + t / p.total * pw, tNow = Math.min(S.t, p.total), rh = ph / 4;
+  const sig = (i, name, fn, cc) => { const y0 = py + rh * i + rh * 0.75, y1 = py + rh * i + rh * 0.2;
+    SC.text(c, px - 8, (y0 + y1) / 2, name, { align: 'right', color: cc, font: (tall ? '10px' : '11px') + ' system-ui' });
+    c.strokeStyle = cc; c.lineWidth = 2; c.beginPath(); let prev = fn(0); c.moveTo(px, prev ? y1 : y0);
+    for (let k = 1; k <= 500; k++) { const t = k / 500 * tNow, v = fn(t); if (v !== prev) { c.lineTo(X(t), prev ? y1 : y0); c.lineTo(X(t), v ? y1 : y0); prev = v; } } c.lineTo(X(tNow), prev ? y1 : y0); c.stroke(); };
+  sig(0, 'TRIG D9', t => t < 10 ? 1 : 0, T.good);
+  sig(1, 'ECHO D10', t => t > p.start && (p.timeout ? true : t < p.start + p.tE) ? 1 : 0, T.warn);
+  // TCNT1 ramp
+  const top = p.ok ? Math.max(600, p.counts * 1.3) : 65535, y0 = py + rh * 2 + 6, hh = rh * 2 - 12, Y = v => y0 + hh - Math.min(1, v / top) * hh;
+  c.fillStyle = T.panel; c.fillRect(px, y0, pw, hh);
+  if (top >= 60000) { c.save(); c.setLineDash([5, 4]); c.strokeStyle = T.bad; c.beginPath(); c.moveTo(px, Y(60000)); c.lineTo(px + pw, Y(60000)); c.stroke(); c.restore();
+    SC.text(c, px + pw - 4, Y(60000) + 10, 'timeout: 60000', { align: 'right', color: T.bad, font: '10px system-ui' }); }
+  else SC.text(c, px + pw - 4, y0 + 10, `scale 0–${Math.round(top)} (timeout 60000 is far above)`, { align: 'right', color: T.dim, font: '10px system-ui' });
+  SC.text(c, px - 8, y0 + hh / 2, 'TCNT1', { align: 'right', color: T.accent, font: (tall ? '10px' : '11px') + ' system-ui' });
+  c.strokeStyle = T.accent; c.lineWidth = 2; c.beginPath(); let prev = 0;
+  for (let k = 0; k <= 600; k++) { const t = k / 600 * tNow, v = cnt(p, t); if (k && v < prev) { c.lineTo(X(t), Y(prev)); c.moveTo(X(t), Y(v)); } else k ? c.lineTo(X(t), Y(v)) : c.moveTo(X(t), Y(v)); prev = v; } c.stroke();
+  // time labels
+  [0, p.start, p.ok ? p.start + p.tE : null].forEach(t => { if (t === null) return; SC.text(c, X(t), py + ph + 12, Math.round(t) + ' µs', { align: 'center', color: T.dim, font: '10px system-ui' }); });
+  // big readout
+  const [bx, by, bw, bh] = L.big, now = cnt(p, tNow), st = stage(p, tNow);
+  Kit.box(c, bx, by, bw, bh, 'TCNT1');
+  SC.text(c, bx + (tall ? 80 : bw / 2), by + bh * (tall ? 0.55 : 0.2), String(now), { align: 'center', color: T.warn, font: 'bold ' + Kit.mono(tall ? 22 : 26) });
+  const lines = st === 'done' ? [`echoUs() = ${p.ret} µs`, `cm = ${p.ret} ÷ 58 = ${p.cm}`] : st === 'timeout' ? ['echoUs() = 0', 'timeout: no echo'] : st === 'count' ? ['counting the echo…', `${SC.fmt(S.pre / 16e6, 's')} per count`] : ['waiting for echo HIGH', ''];
+  lines.forEach((l, i) => SC.text(c, tall ? bx + 160 : bx + 10, tall ? by + 30 + i * 20 : by + bh * 0.36 + i * 22, l, { color: i ? T.dim : T.ink, font: (tall ? '11px' : '12px') + ' system-ui' }));
+}
+
+/* ---------- 6. readouts & explanation ---------- */
+function explain() {
+  const p = S.p || ping(), st = stage(p, Math.min(S.t, p.total));
+  Kit.readouts([['Per count', SC.fmt(S.pre / 16e6, 's')], ['Max before timeout', SC.fmt(60000 * S.pre / 16e6, 's')], ['Echo', p.ok ? Math.round(p.tE) + ' µs' : '–'], ['TCNT1', p.ok ? p.counts : '–'], ['echoUs()', p.ret + ' µs'], ['Distance', p.ok ? p.cm + ' cm' : 'timeout']]);
+  const C = ['<span class="kw">uint16_t</span> <span class="fn">echoUs</span>(<span class="kw">void</span>) {', '  <span class="reg">PORTB</span> |= (<span class="num">1</span> &lt;&lt; PB1);  <span class="fn">_delay_us</span>(<span class="num">10</span>);  <span class="reg">PORTB</span> &amp;= ~(<span class="num">1</span> &lt;&lt; PB1);  <span class="cm">// trigger</span>', '  <span class="reg">TCNT1</span> = <span class="num">0</span>;', '  <span class="kw">while</span> (!(<span class="reg">PINB</span> &amp; (<span class="num">1</span> &lt;&lt; PB2)))  <span class="kw">if</span> (<span class="reg">TCNT1</span> &gt; <span class="num">60000</span>) <span class="kw">return</span> <span class="num">0</span>;',
+    '  <span class="reg">TCNT1</span> = <span class="num">0</span>;                <span class="cm">// echo went HIGH: start timing</span>', '  <span class="kw">while</span> (<span class="reg">PINB</span> &amp; (<span class="num">1</span> &lt;&lt; PB2))     <span class="kw">if</span> (<span class="reg">TCNT1</span> &gt; <span class="num">60000</span>) <span class="kw">return</span> <span class="num">0</span>;', `  <span class="kw">return</span> <span class="reg">TCNT1</span> / <span class="num">2</span>;           <span class="cm">// µs (only true at ÷8)</span>`, '}'];
+  const cur = { trig: 1, waitHigh: 3, count: 5, waitLow: 5, done: 6, timeout: 5 }[st];
+  const hh = C.map((l, i) => `<span class="ln${i === cur ? ' cur' : ''}">${l}</span>`).join(''); if ($('code')._h !== hh) { $('code').innerHTML = hh; $('code')._h = hh; }
+  let t;
+  if (!S.wall) t = '<b>No wall:</b> the echo pin goes HIGH and stays HIGH while the sensor listens for an echo that never comes, and TCNT1 keeps climbing. Once it passes 60,000 counts the loop gives up and returns 0, so the robot is never stuck waiting.';
+  else if (S.pre === 1 && !p.ok) t = `<b>÷1 is too fast for this distance.</b> Timer 1 counts 16 million times a second, so 60,000 counts is only ${SC.fmt(60000 / 16e6, 's')} (about ${Math.round(60000 / 16 / 58)} cm). This ${S.d} cm echo takes longer, so echoUs() times out and returns 0.`;
+  else if (p.timeout) t = `This echo (${S.d} cm) is longer than the 60,000-count timeout, so echoUs() returns 0.`;
+  else if (S.pre !== 8) t = `<b>÷${S.pre}: each count is ${SC.fmt(S.pre / 16e6, 's')}, not 0.5 µs.</b> TCNT1 reads ${p.counts}, but the code still divides by 2, so it returns ${p.ret} µs and a distance of ${p.cm} cm instead of ${S.d} cm. Change the prescaler and you must change the maths too. That is why the class code uses ÷8: 0.5 µs per count makes it simple.`;
+  else t = `<b>÷8: 2 MHz, 0.5 µs per count.</b> The echo lasts ${Math.round(p.tE)} µs, so TCNT1 counts to ${p.counts}. ${p.counts} ÷ 2 = <b>${p.ret} µs</b>, and ${p.ret} ÷ 58 = <b>${p.cm} cm</b>. Unlike pulseIn(), the timer keeps counting in hardware, so the result doesn't depend on how fast the loop runs.`;
+  Kit.explain(t);
+  Kit.table($('tbl'), ['Prescaler', 'Per count', '60000 counts', 'Range before timeout'], [1, 8, 64].map(n => ['÷' + n, SC.fmt(n / 16e6, 's'), SC.fmt(60000 * n / 16e6, 's'), Math.round(60000 * n / 16 / 58) + ' cm']), [1, 8, 64].indexOf(S.pre));
+}
