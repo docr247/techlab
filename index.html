@@ -3,45 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Electronics &amp; Embedded Systems Sims | Ravi's Tech Lab</title>
-<meta name="description" content="Free interactive simulations that show how circuits and microcontrollers really work.">
-<style>
-  :root{--bg:#0b1020;--card:#131a2e;--line:#24304f;--text:#e6ecff;--muted:#9aa7c7;--accent:#4cc9f0;--amp:#ffb703}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
-  header{padding:56px 20px 28px;text-align:center}
-  h1{margin:0 0 8px;font-size:clamp(28px,5vw,44px)}
-  h1 span{color:var(--accent)}
-  header p{margin:0 auto;max-width:640px;color:var(--muted)}
-  main{max-width:1040px;margin:0 auto;padding:12px 20px 48px;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
-  a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit;text-decoration:none;transition:transform .15s,border-color .15s}
-  a.card:hover,a.card:focus-visible{transform:translateY(-3px);border-color:var(--accent);outline:none}
-  .tag{display:inline-block;font:12px ui-monospace,monospace;color:var(--amp);border:1px solid var(--amp);border-radius:999px;padding:2px 10px;margin-bottom:12px}
-  .card h2{margin:0 0 8px;font-size:20px}
-  .card p{margin:0 0 14px;color:var(--muted)}
-  .go{color:var(--accent);font-weight:600}
-  footer{text-align:center;color:var(--muted);font-size:14px;padding:0 20px 40px}
-</style>
+<title>MTE 3123 Microcontrollers | Ravi's Tech Lab</title>
+<meta name="description" content="Slides, self-check tutorials, lab sheets and videos for MTE 3123 Microcontrollers, arranged by course learning outcome.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<header>
-  <h1>Electronics &amp; <span>Embedded Systems</span> Sims</h1>
-  <p>Free interactive simulations that show what is really happening inside circuits and microcontrollers. Change a value and watch current, voltage and register bits respond.</p>
+<a class="skip" href="#main">Skip to the lessons</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="./">Ravi's Tech Lab</a>
+    <nav class="top-links" aria-label="Site">
+      <a id="playlist-link" href="#">Video playlist</a>
+    </nav>
+  </div>
 </header>
-<main>
-  <a class="card" href="sims/rc-charging/">
-    <span class="tag">Circuits</span>
-    <h2>RC Charging &amp; Discharging</h2>
-    <p>Watch charge flow and voltage change as a capacitor fills and empties through a resistor. Live scope with 1&tau;&ndash;5&tau; markers.</p>
-    <span class="go">Open sim &rarr;</span>
-  </a>
-  <a class="card" href="sims/avr-gpio-registers/">
-    <span class="tag">Microcontrollers</span>
-    <h2>From C Code to Pin: AVR GPIO Registers</h2>
-    <p>Step through bare-metal Arduino Uno (ATmega328P) code and watch DDRB, PORTB and PINB switch the hardware inside pin PB5 (D13).</p>
-    <span class="go">Open sim &rarr;</span>
-  </a>
+
+<section class="hero" aria-labelledby="course-title">
+  <div class="wrap">
+    <h1 id="course-title">MTE 3123 Microcontrollers</h1>
+    <p class="lede">Everything for the course in one place: slides, self-check tutorials, lab sheets and the videos for every lesson, arranged by learning outcome. Pick your week on the chip to see what to work on.</p>
+    <div class="chip-frame">
+      <div class="chip" role="group" aria-label="Choose a week">
+        <div class="pins pins-top" id="pins-top"></div>
+        <div class="chip-body">
+          <span class="notch" aria-hidden="true"></span>
+          <span class="silk">ATmega328P &nbsp; MTE&nbsp;3123</span>
+          <span class="chip-status" id="week-status" aria-live="polite">Showing all 15 weeks</span>
+        </div>
+        <div class="pins pins-bottom" id="pins-bottom"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<nav class="clo-nav" aria-label="Learning outcomes">
+  <div class="wrap clo-nav-row" id="clo-nav"></div>
+</nav>
+
+<main id="main" class="wrap">
+  <noscript><p class="note">This page needs JavaScript to list the lessons. You can still browse the files in the <a href="materials/">materials folder</a>.</p></noscript>
+  <div id="sections"></div>
 </main>
-<footer>Ravi's Tech Lab &middot; Electronics &amp; Embedded Systems Sims</footer>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>MTE 3123: Microcontrollers, Higher Colleges of Technology. Designed by Dr Ravi Suppiah.</p>
+    <p class="muted" id="updated"></p>
+  </div>
+</footer>
+
+<script src="data/course.js"></script>
+<script src="assets/site.js"></script>
 </body>
 </html>
