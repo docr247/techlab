@@ -46,7 +46,15 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
 .pin:hover .leg { background: #8e99a3; }
 .pin[aria-pressed="true"] .leg { background: var(--green); }
 .pin[aria-pressed="true"] .num { background: var(--green); color: #fff; }
-.pin.spare { visibility: hidden; }
+.chip { display: flex; flex-direction: column; }
+.pins-top { order: 1; direction: rtl; }   /* pins 9-16 count right to left */
+.pins-top .pin { direction: ltr; }
+.chip-body { order: 2; }
+.pins-bottom { order: 3; }
+.pin.finish { cursor: default; }
+.pin.finish .leg { background: repeating-conic-gradient(#17212b 0 25%, #fff 0 50%) 0 0 / 8px 8px; border: 1px solid #17212b; }
+.pin.finish .num { font-size: 18px; line-height: 1; }
+.pin1-dot { position: absolute; left: 30px; bottom: 12px; width: 9px; height: 9px; border-radius: 50%; background: #5b6672; box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }
 .chip-body { position: relative; background: var(--chip); color: #dfe6ea; border-radius: 6px; height: 104px; display: flex; flex-direction: column; justify-content: center; padding: 0 64px; }
 .notch { position: absolute; left: -2px; top: 50%; width: 24px; height: 36px; margin-top: -18px; background: var(--paper); border-radius: 0 18px 18px 0; }
 .silk { font: 600 22px var(--cond); letter-spacing: .04em; color: #f1f4f6; }

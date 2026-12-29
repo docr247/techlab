@@ -14,8 +14,11 @@
   // week pins: 1-8 on top, 9-15 below
   const weeks = [...new Set(C.lessons.map((l) => l.week))].sort((a, b) => a - b);
   const pinHtml = (w) => `<button class="pin" type="button" data-week="${w}" aria-pressed="false"><span class="leg"></span><span class="num"><span class="wk-word">Wk </span>${w}</span></button>`;
-  $("#pins-top").innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(pinHtml).join("");
-  $("#pins-bottom").innerHTML = [9, 10, 11, 12, 13, 14, 15].map(pinHtml).join("") + '<span class="pin spare" aria-hidden="true"><span class="leg"></span><span class="num">&nbsp;</span></span>';
+  // DIP numbering: with the notch on the left, pin 1 is bottom left. Pins 1-8 run left to right along the bottom,
+  // then U-turn: pins 9-16 run right to left along the top. Pin 16 is the finish line.
+  $("#pins-bottom").innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(pinHtml).join("");
+  $("#pins-top").innerHTML = [9, 10, 11, 12, 13, 14, 15].map(pinHtml).join("") +
+    '<span class="pin finish" role="img" aria-label="Finish line" title="Finish line"><span class="leg"></span><span class="num">🏁</span></span>';
 
   // CLO nav and sections
   $("#clo-nav").innerHTML = C.clos.map((c) => `<a href="#clo${c.n}" data-clo="${c.n}">CLO ${c.n}</a>`).join("");
